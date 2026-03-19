@@ -7,24 +7,18 @@
  * HOW TO RUN:
  *   pnpm --filter @workspace/scripts run nj-events
  *
- * REQUIRED SETUP:
- *   Set your Eventbrite token either as an environment variable:
- *     export EVENTBRITE_TOKEN=your_token_here
- *   Or edit the EVENTBRITE_PRIVATE_TOKEN constant below.
- *
- * WHERE TO GET YOUR EVENTBRITE TOKEN:
- *   1. Go to https://www.eventbrite.com/platform/api
- *   2. Sign in and create an API key
- *   3. Copy your "Private Token"
- *
  * OUTPUT:
  *   Creates output/nj-events.csv and output/nj-events-newsletter.txt
+ *   Also saves every run to the database archive.
+ *
+ * VIEW HISTORY:
+ *   pnpm --filter @workspace/scripts run view-archive
  */
 
 import { writeFileSync, mkdirSync, existsSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
-import * as cheerio from "cheerio";
+import puppeteer, { type Browser, type Page } from "puppeteer";
 import { db, pool, eventArchiveTable } from "@workspace/db";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -33,14 +27,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // CONFIGURATION — edit these values as needed
 // ─────────────────────────────────────────────────────────────
 
-// Paste your Eventbrite Private Token here, or set EVENTBRITE_TOKEN env var
-const EVENTBRITE_PRIVATE_TOKEN =
-  process.env.EVENTBRITE_TOKEN ?? "YOUR_EVENTBRITE_PRIVATE_TOKEN_HERE";
-
-// How many pages of Eventbrite results to fetch (50 events per page)
+// How many pages of Eventbrite results to scrape (each page has ~20 events)
 const EVENTBRITE_MAX_PAGES = 5;
 
-// Where to save output files (relative to where you run the script)
+// Where to save output files
 const OUTPUT_DIR = join(__dirname, "../../output");
 
 // ─────────────────────────────────────────────────────────────
@@ -50,7 +40,7 @@ const OUTPUT_DIR = join(__dirname, "../../output");
 const NORTH_NJ: Set<string> = new Set([
   // Hudson County
   "jersey city", "hoboken", "bayonne", "kearny", "secaucus", "weehawken",
-  "union city", "north bergen", "guttenberg", "edgewater", "west new york",
+  "union city", "north bergen", "guttenberg", "edgewater", "west new york", "harrison",
   // Essex County
   "newark", "east orange", "west orange", "montclair", "bloomfield", "nutley",
   "belleville", "irvington", "maplewood", "south orange", "glen ridge",
@@ -66,7 +56,7 @@ const NORTH_NJ: Set<string> = new Set([
   // Union County
   "elizabeth", "linden", "union", "plainfield", "westfield", "cranford",
   "rahway", "summit", "scotch plains", "fanwood", "roselle", "roselle park",
-  "kenilworth", "springfield", "new providence", "berkley heights",
+  "kenilworth", "springfield", "new providence", "berkley heights", "hillside",
   // Morris County
   "morristown", "dover", "parsippany", "rockaway", "boonton", "wharton",
   "madison", "chatham", "florham park", "hanover", "east hanover", "denville",
@@ -96,7 +86,10 @@ const CENTRAL_NJ: Set<string> = new Set([
   "neptune", "wall", "middletown", "holmdel", "manalapan", "marlboro",
   "colts neck", "tinton falls", "eatontown", "belmar", "spring lake",
   "sea girt", "manasquan", "bradley beach", "ocean grove", "allenhurst",
-  "deal", "rumson", "fair haven", "little silver", "shrewsbury",
+  "deal", "rumson", "fair haven", "little silver", "shrewsbury", "atlantic highlands",
+  // Somerset County (central)
+  "hillsborough", "hillsborough township", "green brook", "green brook township",
+  "bridgewater", "warren", "north plainfield", "bernardsville", "basking ridge",
   // Ocean County (northern)
   "toms river", "brick", "lakewood", "point pleasant", "seaside heights",
   "seaside park", "lavallette", "bayville", "beachwood", "pine beach",
@@ -179,163 +172,292 @@ interface NJEvent {
 function generateNewsletterLine(event: Omit<NJEvent, "newsletterLine">): string {
   const at = event.venue && event.venue !== "TBD" ? ` at ${event.venue}` : "";
   const inCity = event.city && event.city !== "New Jersey" ? ` in ${event.city}` : " in NJ";
-  const when = event.date ? ` on ${event.date}` : "";
+  const when = event.date && event.date !== "TBD" ? ` on ${event.date}` : "";
   const time = event.time && event.time !== "TBD" ? ` at ${event.time}` : "";
   const type = event.eventType && event.eventType !== "Other" ? `${event.eventType} event` : "event";
-  return `A ${type}${at}${inCity}${when}${time} — don't miss it!`;
+  const article = /^[aeiou]/i.test(type) ? "An" : "A";
+  return `${article} ${type}${at}${inCity}${when}${time} — don't miss it!`;
 }
 
 // ─────────────────────────────────────────────────────────────
-// EVENTBRITE API FETCHER
+// BROWSER MANAGEMENT (shared Puppeteer instance)
 // ─────────────────────────────────────────────────────────────
 
-interface EventbriteVenue {
-  name?: string;
-  address?: {
-    city?: string;
-    region?: string;
-    country?: string;
-  };
-}
+let _browser: Browser | null = null;
 
-interface EventbriteCategory {
-  name?: string;
-}
+async function getBrowser(): Promise<Browser> {
+  if (!_browser) {
+    // Try the system Chromium first (Nix-installed, fully linked), then fall back
+    // to Puppeteer's bundled binary.
+    const systemChromium =
+      process.env.PUPPETEER_EXECUTABLE_PATH ??
+      "/nix/store/qa9cnw4v5xkxyip6mb9kxqfq1z4x2dx1-chromium-138.0.7204.100/bin/chromium";
 
-interface EventbriteEvent {
-  id: string;
-  name?: { text?: string };
-  description?: { text?: string };
-  start?: { local?: string };
-  url?: string;
-  venue?: EventbriteVenue;
-  category?: EventbriteCategory;
-}
-
-interface EventbriteResponse {
-  events?: EventbriteEvent[];
-  pagination?: {
-    page_number: number;
-    page_count: number;
-  };
-}
-
-function formatEventbriteDate(localStr: string): { date: string; time: string } {
-  try {
-    const dt = new Date(localStr);
-    const date = dt.toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      year: "numeric",
+    _browser = await puppeteer.launch({
+      headless: true,
+      executablePath: systemChromium,
+      args: [
+        "--no-sandbox",
+        "--disable-setuid-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+        "--window-size=1280,900",
+        "--disable-blink-features=AutomationControlled",
+      ],
     });
-    const time = dt.toLocaleTimeString("en-US", {
-      hour: "numeric",
-      minute: "2-digit",
-      hour12: true,
-    });
-    return { date, time };
-  } catch {
-    return { date: localStr, time: "TBD" };
+  }
+  return _browser;
+}
+
+async function closeBrowser(): Promise<void> {
+  if (_browser) {
+    await _browser.close();
+    _browser = null;
   }
 }
 
-function mapEventbriteCategory(categoryName?: string): string {
-  if (!categoryName) return "Other";
-  const n = categoryName.toLowerCase();
-  if (n.includes("music")) return "Music";
-  if (n.includes("art") || n.includes("craft")) return "Arts & Culture";
-  if (n.includes("food") || n.includes("drink")) return "Food & Drink";
-  if (n.includes("film") || n.includes("media")) return "Film & Entertainment";
-  if (n.includes("sport") || n.includes("fitness") || n.includes("health")) return "Sports & Fitness";
-  if (n.includes("business") || n.includes("networking")) return "Networking";
-  if (n.includes("family") || n.includes("kids")) return "Family";
-  if (n.includes("community") || n.includes("culture")) return "Community";
-  if (n.includes("charity") || n.includes("cause")) return "Charity";
-  if (n.includes("perform")) return "Performing Arts";
-  if (n.includes("nightlife") || n.includes("party")) return "Nightlife";
-  if (n.includes("fashion")) return "Fashion";
-  if (n.includes("holiday")) return "Holiday";
-  if (n.includes("religion") || n.includes("spiritual")) return "Spiritual";
-  return categoryName;
+async function newStealthPage(): Promise<Page> {
+  const browser = await getBrowser();
+  const page = await browser.newPage();
+
+  await page.setUserAgent(
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+  );
+  await page.setViewport({ width: 1280, height: 900 });
+  await page.setExtraHTTPHeaders({
+    "Accept-Language": "en-US,en;q=0.9",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+  });
+
+  // Remove the webdriver flag that sites use to detect headless browsers
+  await page.evaluateOnNewDocument(() => {
+    Object.defineProperty(navigator, "webdriver", { get: () => undefined });
+  });
+
+  return page;
 }
+
+function delay(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+// ─────────────────────────────────────────────────────────────
+// DATE PARSER (shared)
+// ─────────────────────────────────────────────────────────────
+
+function parseDate(rawStr: string): { date: string; time: string } {
+  if (!rawStr || rawStr === "TBD") return { date: "TBD", time: "TBD" };
+  try {
+    const dt = new Date(rawStr);
+    if (isNaN(dt.getTime())) return { date: rawStr, time: "TBD" };
+    return {
+      date: dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" }),
+      time: dt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }),
+    };
+  } catch {
+    return { date: rawStr, time: "TBD" };
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// EVENT TYPE CLASSIFIER (shared)
+// ─────────────────────────────────────────────────────────────
+
+function classifyEventType(text: string): string {
+  const t = text.toLowerCase();
+  if (t.match(/concert|live music|band|dj set|hip hop|r&b|reggae|jazz|rock|pop|rap|edm|rave|festival|album/)) return "Music";
+  if (t.match(/comedy|stand.?up|open mic|improv/)) return "Comedy";
+  if (t.match(/brunch|dinner|food|wine|cocktail|drink|bar crawl|tasting|chef|culinary/)) return "Food & Drink";
+  if (t.match(/art|gallery|exhibit|paint|photography|mural/)) return "Arts & Culture";
+  if (t.match(/networking|business|professional|conference|summit|career/)) return "Networking";
+  if (t.match(/party|birthday|celebration|gala|mixer|social|lounge|nightclub|rooftop/)) return "Nightlife";
+  if (t.match(/yoga|fitness|workout|5k|run|dance class|wellness|meditation/)) return "Sports & Fitness";
+  if (t.match(/fashion|runway|style|beauty|makeup/)) return "Fashion";
+  if (t.match(/family|kids|children|teen|youth/)) return "Family";
+  if (t.match(/charity|benefit|fundrais|volunteer|community/)) return "Charity";
+  if (t.match(/film|movie|screening|cinema/)) return "Film & Entertainment";
+  if (t.match(/perform|theater|show|stage|play|musical|ballet|opera/)) return "Performing Arts";
+  if (t.match(/market|fair|craft|vendor|pop.?up|expo|festival/)) return "Market/Fair";
+  if (t.match(/holiday|halloween|christmas|new year|thanksgiving|pride/)) return "Holiday/Seasonal";
+  return "Other";
+}
+
+// ─────────────────────────────────────────────────────────────
+// EVENTBRITE WEB SCRAPER (Puppeteer)
+// ─────────────────────────────────────────────────────────────
 
 async function fetchEventbriteEvents(): Promise<NJEvent[]> {
-  if (EVENTBRITE_PRIVATE_TOKEN === "YOUR_EVENTBRITE_PRIVATE_TOKEN_HERE") {
-    console.warn("⚠️  Skipping Eventbrite — no token provided.");
-    console.warn("   Set EVENTBRITE_TOKEN env var or edit EVENTBRITE_PRIVATE_TOKEN in the script.");
-    return [];
+  const events: NJEvent[] = [];
+  const seen = new Set<string>();
+
+  console.log("🎟️  Checking Eventbrite NJ events...");
+
+  // Quick HTTP pre-check — if Cloudflare bot detection is active, skip the
+  // browser launch entirely (saves ~15s per run).
+  try {
+    const probe = await fetch("https://www.eventbrite.com/d/nj--new-jersey/events/", {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    const html = await probe.text();
+    if (html.includes("Human Verification") || html.includes("cf-challenge")) {
+      console.log("   ⚠️  Eventbrite is currently blocking automated access (bot protection).");
+      console.log("   ℹ️  Tip: Eventbrite events can be browsed manually at https://www.eventbrite.com/d/nj--new-jersey/events/");
+      console.log("✅ Eventbrite: collected 0 NJ events (blocked)");
+      return [];
+    }
+  } catch {
+    // If probe times out, try the browser anyway
   }
 
-  const events: NJEvent[] = [];
-  let page = 1;
+  console.log("   Browser scraping Eventbrite...");
 
-  console.log("🎟️  Fetching Eventbrite events in New Jersey...");
+  const page = await newStealthPage();
 
-  while (page <= EVENTBRITE_MAX_PAGES) {
-    const params = new URLSearchParams({
-      "location.address": "New Jersey, USA",
-      "location.within": "150mi",
-      "expand": "venue,category",
-      "page_size": "50",
-      "page": String(page),
-      "start_date.range_start": new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
-    });
+  try {
+    for (let pageNum = 1; pageNum <= EVENTBRITE_MAX_PAGES; pageNum++) {
+      const url = `https://www.eventbrite.com/d/nj--new-jersey/events/?page=${pageNum}`;
+      process.stdout.write(`   Page ${pageNum}/${EVENTBRITE_MAX_PAGES}...`);
 
-    const url = `https://www.eventbriteapi.com/v3/events/search/?${params}`;
+      try {
+        await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
 
-    let data: EventbriteResponse;
-    try {
-      const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${EVENTBRITE_PRIVATE_TOKEN}` },
-      });
+        // Wait for event cards — try multiple possible selectors
+        await Promise.race([
+          page.waitForSelector('[data-testid="event-card"]', { timeout: 12000 }),
+          page.waitForSelector(".eds-event-card", { timeout: 12000 }),
+          page.waitForSelector("article[data-event-id]", { timeout: 12000 }),
+          page.waitForSelector(".search-event-card-wrapper", { timeout: 12000 }),
+          new Promise((r) => setTimeout(r, 12000)), // give up after 12s
+        ]);
 
-      if (!res.ok) {
-        const body = await res.text();
-        console.error(`❌ Eventbrite API error (page ${page}): ${res.status} ${res.statusText}`);
-        console.error(`   Response: ${body.slice(0, 200)}`);
+        // Extra settle time for dynamic content
+        await delay(2000);
+
+      } catch {
+        console.log(" (timeout waiting for cards)");
         break;
       }
 
-      data = (await res.json()) as EventbriteResponse;
-    } catch (err) {
-      console.error(`❌ Network error fetching Eventbrite page ${page}:`, err);
-      break;
+      // Extract events from the page DOM
+      const pageEvents = await page.evaluate(() => {
+        interface RawEvent {
+          name: string;
+          venue: string;
+          city: string;
+          date: string;
+          link: string;
+          category: string;
+        }
+
+        const results: RawEvent[] = [];
+
+        // Try multiple card selectors for resilience
+        const cardSelectors = [
+          '[data-testid="event-card"]',
+          ".eds-event-card-content__primary-content",
+          "article[data-event-id]",
+          ".search-event-card-wrapper",
+          "[class*='EventCard']",
+          "[class*='event-card']",
+        ];
+
+        let cards: NodeListOf<Element> | Element[] = [];
+        for (const sel of cardSelectors) {
+          const found = document.querySelectorAll(sel);
+          if (found.length > 0) { cards = found; break; }
+        }
+
+        cards.forEach((card) => {
+          // Name
+          const nameEl = card.querySelector(
+            "h2, h3, [class*='title'], [class*='event-name'], [data-testid='event-title']"
+          );
+          const name = nameEl?.textContent?.trim() ?? "";
+          if (!name || name.length < 3) return;
+
+          // Link
+          const linkEl = card.querySelector("a");
+          const href = linkEl?.getAttribute("href") ?? "";
+          const link = href.startsWith("http") ? href : `https://www.eventbrite.com${href}`;
+
+          // Date
+          const dateEl = card.querySelector(
+            "time, [class*='date'], [class*='time'], [data-testid='event-date']"
+          );
+          const date = dateEl?.getAttribute("datetime") ?? dateEl?.textContent?.trim() ?? "";
+
+          // Venue / location
+          const venueEl = card.querySelector(
+            "[class*='venue'], [class*='location'], [data-testid='venue'], p"
+          );
+          const venueText = venueEl?.textContent?.trim() ?? "";
+
+          // Try to split venue text into venue name and city
+          const parts = venueText.split("·").map((s: string) => s.trim());
+          const venue = parts[0] ?? venueText;
+          const cityRaw = parts[1] ?? "";
+
+          // Category tag if present
+          const catEl = card.querySelector("[class*='category'], [class*='tag']");
+          const category = catEl?.textContent?.trim() ?? "";
+
+          results.push({ name, venue, city: cityRaw, date, link, category });
+        });
+
+        return results;
+      });
+
+      let added = 0;
+      for (const ev of pageEvents) {
+        const key = ev.link || ev.name;
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+
+        // Filter to NJ — skip events that mention a non-NJ state
+        const locationText = (ev.city + " " + ev.venue).toLowerCase();
+        const nonNjPattern = /,\s*(ny|pa|ct|de|md|va|dc)\b/i;
+        if (nonNjPattern.test(locationText)) continue;
+
+        const { date, time } = parseDate(ev.date);
+        const city = ev.city.replace(/,?\s*(nj|new jersey)\s*/i, "").trim() || "New Jersey";
+
+        const base: Omit<NJEvent, "newsletterLine"> = {
+          source: "Eventbrite",
+          name: ev.name,
+          city,
+          venue: ev.venue || "TBD",
+          region: getNJRegion(city),
+          date,
+          time,
+          eventType: classifyEventType(ev.name + " " + ev.category),
+          link: ev.link,
+        };
+        events.push({ ...base, newsletterLine: generateNewsletterLine(base) });
+        added++;
+      }
+
+      console.log(` ${added} new NJ events`);
+      if (pageEvents.length === 0) break;
+
+      await delay(1500 + Math.random() * 1000);
     }
+  } catch (err) {
+    console.error(`\n❌ Eventbrite scraping error:`, err);
+  } finally {
+    await page.close();
+  }
 
-    const rawEvents = data.events ?? [];
-    if (rawEvents.length === 0) break;
-
-    for (const ev of rawEvents) {
-      const city = ev.venue?.address?.city ?? "";
-      const stateCode = ev.venue?.address?.region ?? "";
-
-      // Filter to NJ only
-      if (stateCode && stateCode.toUpperCase() !== "NJ") continue;
-
-      const { date, time } = formatEventbriteDate(ev.start?.local ?? "");
-      const base: Omit<NJEvent, "newsletterLine"> = {
-        source: "Eventbrite",
-        name: ev.name?.text ?? "Unnamed Event",
-        city: city || "New Jersey",
-        venue: ev.venue?.name ?? "TBD",
-        region: getNJRegion(city),
-        date,
-        time,
-        eventType: mapEventbriteCategory(ev.category?.name),
-        link: ev.url ?? "",
-      };
-
-      events.push({ ...base, newsletterLine: generateNewsletterLine(base) });
-    }
-
-    console.log(`   Page ${page}/${data.pagination?.page_count ?? "?"} — found ${rawEvents.length} events`);
-
-    if (page >= (data.pagination?.page_count ?? 1)) break;
-    page++;
-
-    // Be polite — small delay between pages
-    await new Promise((r) => setTimeout(r, 500));
+  if (events.length === 0) {
+    console.log(
+      "   ℹ️  Eventbrite returned 0 events. This can happen if:\n" +
+      "      - Their site structure changed (selectors need updating)\n" +
+      "      - A CAPTCHA was triggered — try running again later\n" +
+      "      - No upcoming NJ events are listed right now"
+    );
   }
 
   console.log(`✅ Eventbrite: collected ${events.length} NJ events`);
@@ -343,222 +465,164 @@ async function fetchEventbriteEvents(): Promise<NJEvent[]> {
 }
 
 // ─────────────────────────────────────────────────────────────
-// POSH SCRAPER
+// POSH API CLIENT (tRPC — no browser needed)
 // ─────────────────────────────────────────────────────────────
 
-/**
- * Posh (posh.vip) is a React SPA. We try two approaches:
- * 1. Fetch their internal API (discovered by inspecting network requests)
- * 2. Fall back to HTML parsing with cheerio
- *
- * NOTE: If Posh changes their site, this scraper may need updating.
- * The script will warn you and continue gracefully if Posh scraping fails.
- */
-
-const POSH_NJ_CITIES = [
-  "Newark", "Jersey City", "Hoboken", "Asbury Park", "Atlantic City",
-  "Princeton", "Trenton", "New Brunswick", "Red Bank", "Morristown",
-];
-
-function guessPoshEventType(name: string, description: string = ""): string {
-  const text = (name + " " + description).toLowerCase();
-  if (text.match(/concert|live music|band|dj|hip hop|r&b|reggae|jazz|rock|pop|rap|edm|rave|festival/)) return "Music";
-  if (text.match(/comedy|stand.?up|open mic/)) return "Comedy";
-  if (text.match(/brunch|dinner|food|wine|cocktail|drink|bar|restaurant|tasting|chef/)) return "Food & Drink";
-  if (text.match(/art|gallery|exhibit|paint|photography/)) return "Arts & Culture";
-  if (text.match(/networking|business|professional|conference|summit/)) return "Networking";
-  if (text.match(/party|birthday|celebration|gala|mixer|social|lounge|nightclub/)) return "Nightlife";
-  if (text.match(/yoga|fitness|workout|run|dance class|wellness/)) return "Sports & Fitness";
-  if (text.match(/fashion|runway|style|beauty/)) return "Fashion";
-  if (text.match(/family|kids|children|teen/)) return "Family";
-  if (text.match(/charity|benefit|fundrais|volunteer|community/)) return "Charity";
-  if (text.match(/film|movie|screening|cinema/)) return "Film & Entertainment";
-  if (text.match(/perform|theater|show|stage|play|musical/)) return "Performing Arts";
-  if (text.match(/market|fair|craft|vendor|pop.?up/)) return "Market/Fair";
-  return "Other";
+interface PoshRawEvent {
+  _id?: string;
+  name?: string;
+  shortDescription?: string;
+  url?: string;
+  startUtc?: string;
+  endUtc?: string;
+  timezone?: string;
+  city?: string;
+  venue?: { name?: string; city?: string; address?: string; images?: unknown[] };
+  venueName?: string;
+  location?: { type?: string; coordinates?: [number, number] };
+  groupID?: string;
+  groupName?: string;
+  tickets?: Array<{ price?: number }>;
 }
 
-async function fetchPoshEventsForCity(city: string): Promise<NJEvent[]> {
-  const events: NJEvent[] = [];
-
-  // Posh explore page with city search
-  const searchUrl = `https://posh.vip/explore?city=${encodeURIComponent(city)}&state=New+Jersey`;
-
-  let html: string;
-  try {
-    const res = await fetch(searchUrl, {
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.5",
-      },
-    });
-
-    if (!res.ok) return events;
-    html = await res.text();
-  } catch {
-    return events;
-  }
-
-  // Try to extract Next.js embedded JSON data
-  const nextDataMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
-  if (nextDataMatch) {
-    try {
-      const nextData = JSON.parse(nextDataMatch[1]);
-      // Navigate into whatever structure Posh uses
-      const pageProps = nextData?.props?.pageProps ?? {};
-      const rawEvents: unknown[] = pageProps.events ?? pageProps.data?.events ?? pageProps.results ?? [];
-
-      for (const ev of rawEvents) {
-        if (typeof ev !== "object" || ev === null) continue;
-        const record = ev as Record<string, unknown>;
-
-        const name = String(record.name ?? record.title ?? record.eventName ?? "");
-        if (!name) continue;
-
-        const eventCity = String(record.city ?? city);
-        const venue = String(record.venueName ?? record.venue ?? record.location ?? "TBD");
-        const rawDate = String(record.startDate ?? record.date ?? record.start ?? "");
-        const link = String(record.slug ? `https://posh.vip/e/${record.slug}` : record.url ?? record.link ?? "https://posh.vip");
-
-        let date = "TBD";
-        let time = "TBD";
-        if (rawDate) {
-          const { date: d, time: t } = formatEventbriteDate(rawDate);
-          date = d;
-          time = t;
-        }
-
-        const base: Omit<NJEvent, "newsletterLine"> = {
-          source: "Posh",
-          name,
-          city: eventCity,
-          venue,
-          region: getNJRegion(eventCity),
-          date,
-          time,
-          eventType: guessPoshEventType(name),
-          link,
-        };
-        events.push({ ...base, newsletterLine: generateNewsletterLine(base) });
-      }
-
-      if (events.length > 0) return events;
-    } catch {
-      // Fall through to HTML parsing
-    }
-  }
-
-  // Fallback: parse HTML for event cards
-  const $ = cheerio.load(html);
-
-  // Posh typically renders event cards with these selectors (adjust if they change their markup)
-  const cardSelectors = [
-    "[data-testid='event-card']",
-    ".event-card",
-    ".EventCard",
-    "article",
-    "[class*='EventCard']",
-    "[class*='event-card']",
-    "[class*='eventCard']",
-  ];
-
-  let foundCards = false;
-  for (const selector of cardSelectors) {
-    const cards = $(selector);
-    if (cards.length === 0) continue;
-    foundCards = true;
-
-    cards.each((_i, el) => {
-      const name = $(el).find("h2, h3, [class*='title'], [class*='name']").first().text().trim();
-      if (!name) return;
-
-      const venue = $(el).find("[class*='venue'], [class*='location']").first().text().trim() || "TBD";
-      const rawDate = $(el).find("time, [class*='date'], [class*='time']").first().text().trim() || "TBD";
-      const href = $(el).find("a").first().attr("href") ?? "";
-      const link = href.startsWith("http") ? href : `https://posh.vip${href}`;
-
-      const base: Omit<NJEvent, "newsletterLine"> = {
-        source: "Posh",
-        name,
-        city,
-        venue,
-        region: getNJRegion(city),
-        date: rawDate,
-        time: "TBD",
-        eventType: guessPoshEventType(name),
-        link,
-      };
-      events.push({ ...base, newsletterLine: generateNewsletterLine(base) });
-    });
-
-    break;
-  }
-
-  if (!foundCards) {
-    // Last resort: look for any anchor tags with event-like URLs
-    $("a[href*='/e/']").each((_i, el) => {
-      const href = $(el).attr("href") ?? "";
-      const name = $(el).text().trim();
-      if (!name || name.length < 5) return;
-
-      const link = href.startsWith("http") ? href : `https://posh.vip${href}`;
-      const base: Omit<NJEvent, "newsletterLine"> = {
-        source: "Posh",
-        name,
-        city,
-        venue: "TBD",
-        region: getNJRegion(city),
-        date: "TBD",
-        time: "TBD",
-        eventType: guessPoshEventType(name),
-        link,
-      };
-      events.push({ ...base, newsletterLine: generateNewsletterLine(base) });
-    });
-  }
-
-  return events;
+interface PoshApiResponse {
+  result?: {
+    data?: {
+      events?: PoshRawEvent[];
+      hasMore?: boolean;
+      nextCursor?: string;
+    } | PoshRawEvent[];
+  };
 }
 
 async function fetchPoshEvents(): Promise<NJEvent[]> {
-  console.log("\n🐾 Fetching Posh events in New Jersey...");
+  console.log("\n🐾 Fetching Posh NJ events (API)...");
+
+  // NJ cities and their coordinates — Posh is location-radius based
+  const njCities = [
+    { name: "Newark, NJ", lat: 40.7357, lng: -74.1724 },
+    { name: "Jersey City, NJ", lat: 40.7178, lng: -74.0431 },
+    { name: "Hoboken, NJ", lat: 40.7440, lng: -74.0324 },
+    { name: "Asbury Park, NJ", lat: 40.2204, lng: -74.0121 },
+    { name: "Atlantic City, NJ", lat: 39.3643, lng: -74.4229 },
+    { name: "Princeton, NJ", lat: 40.3573, lng: -74.6672 },
+    { name: "New Brunswick, NJ", lat: 40.4862, lng: -74.4518 },
+    { name: "Morristown, NJ", lat: 40.7968, lng: -74.4815 },
+    { name: "Trenton, NJ", lat: 40.2171, lng: -74.7429 },
+    { name: "Red Bank, NJ", lat: 40.3468, lng: -74.0746 },
+  ];
 
   const allEvents: NJEvent[] = [];
   const seen = new Set<string>();
 
-  for (const city of POSH_NJ_CITIES) {
-    process.stdout.write(`   Searching ${city}...`);
-    const cityEvents = await fetchPoshEventsForCity(city);
+  for (const city of njCities) {
+    const input = {
+      sort: "Newest",
+      when: "This Month",
+      search: "",
+      location: {
+        type: "custom",
+        lat: city.lat,
+        long: city.lng,
+        location: city.name,
+      },
+      secondaryFilters: [],
+      where: city.name,
+      coordinates: [city.lng, city.lat],
+      limit: 50,
+      clientTimezone: "America/New_York",
+    };
 
-    let added = 0;
-    for (const ev of cityEvents) {
-      const key = `${ev.name}|${ev.link}`;
-      if (!seen.has(key)) {
+    const url = `https://posh.vip/api/web/v2/trpc/events.fetchMarketplaceEvents?input=${encodeURIComponent(JSON.stringify(input))}`;
+
+    try {
+      const res = await fetch(url, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+          "Accept": "application/json",
+          "Referer": "https://posh.vip/explore",
+        },
+      });
+
+      if (!res.ok) {
+        console.log(`   ${city.name}: API error ${res.status}`);
+        continue;
+      }
+
+      const json = (await res.json()) as PoshApiResponse;
+      const data = json?.result?.data;
+      const rawEvents: PoshRawEvent[] = Array.isArray(data) ? data : (data?.events ?? []);
+
+      let added = 0;
+      for (const ev of rawEvents) {
+        const name = ev.name ?? "";
+        if (!name) continue;
+
+        const slug = ev.url ?? "";
+        const link = slug ? `https://posh.vip/e/${slug}` : "https://posh.vip";
+        const key = link !== "https://posh.vip" ? link : name;
+        if (seen.has(key)) continue;
+
+        // ── NJ filter via coordinates ──────────────────────────────────
+        // Posh returns events within a radius — many will be in NYC or PA.
+        // NJ bounding box: lat 38.9–41.4, lng -75.6 to -73.9
+        const coords = ev.location?.coordinates; // [lng, lat]
+        if (coords && coords.length === 2) {
+          const evLng = coords[0];
+          const evLat = coords[1];
+          const inNJ = evLat >= 38.9 && evLat <= 41.4 && evLng >= -75.6 && evLng <= -73.9;
+          // Also allow by address check as fallback
+          const addressOk = /,\s*NJ\b/.test(ev.venue?.address ?? "");
+          if (!inNJ && !addressOk) continue;
+        } else {
+          // No coordinates — check address for NJ
+          const addr = ev.venue?.address ?? "";
+          if (addr && !/\bNJ\b/.test(addr)) continue;
+        }
+
         seen.add(key);
-        allEvents.push(ev);
+
+        // Extract city from venue address ("123 Main St, Newark, NJ 07102")
+        const venueAddress = ev.venue?.address ?? "";
+        const cityFromAddr = venueAddress.match(/,\s*([^,]+),\s*NJ\b/)?.[1]?.trim() ?? "";
+        const venueCity = cityFromAddr || ev.venue?.city || ev.city || city.name.replace(/, NJ$/, "");
+        const venueName = ev.venue?.name ?? ev.venueName ?? "TBD";
+
+        const { date, time } = parseDate(ev.startUtc ?? "");
+        const resolvedCity = venueCity.replace(/,?\s*(NJ|New Jersey)\s*/i, "").trim() || city.name.replace(/, NJ$/, "");
+
+        const base: Omit<NJEvent, "newsletterLine"> = {
+          source: "Posh",
+          name,
+          city: resolvedCity,
+          venue: venueName,
+          region: getNJRegion(resolvedCity),
+          date,
+          time,
+          eventType: classifyEventType(name + " " + (ev.shortDescription ?? "")),
+          link,
+        };
+        allEvents.push({ ...base, newsletterLine: generateNewsletterLine(base) });
         added++;
       }
+
+      process.stdout.write(`   ${city.name}: ${added} events\n`);
+    } catch (err) {
+      console.log(`   ${city.name}: fetch error — ${(err as Error).message}`);
     }
-    console.log(` ${added} events`);
 
-    // Polite delay between requests
-    await new Promise((r) => setTimeout(r, 1200));
+    await delay(300);
   }
-
-  console.log(`✅ Posh: collected ${allEvents.length} NJ events`);
 
   if (allEvents.length === 0) {
     console.log(
-      "   ℹ️  Posh returned 0 events. This may mean:\n" +
-      "      - Posh uses JavaScript rendering that can't be scraped server-side\n" +
-      "      - Their page structure changed\n" +
-      "      - No NJ events are currently listed\n" +
-      "   Tip: Visit https://posh.vip and search 'New Jersey' manually to verify."
+      "   ℹ️  Posh returned 0 NJ events. This may mean:\n" +
+      "      - No NJ events are currently listed on Posh\n" +
+      "   Tip: Visit https://posh.vip and search NJ cities manually to verify."
     );
   }
 
+  console.log(`✅ Posh: collected ${allEvents.length} NJ events`);
   return allEvents;
 }
 
@@ -627,9 +691,12 @@ function generateNewsletterText(events: NJEvent[]): string {
     text += "─".repeat(40) + "\n\n";
 
     for (const ev of regionEvents) {
+      const location = ev.venue && ev.venue !== "TBD"
+        ? `${ev.venue}, ${ev.city}`
+        : ev.city;
       text += `📅 ${ev.name}\n`;
-      text += `   📍 ${ev.venue}, ${ev.city}\n`;
-      text += `   🕐 ${ev.date} at ${ev.time}\n`;
+      text += `   📍 ${location}\n`;
+      text += `   🕐 ${ev.date !== "TBD" ? ev.date : "Date TBD"}${ev.time !== "TBD" ? ` at ${ev.time}` : ""}\n`;
       text += `   🎭 ${ev.eventType}\n`;
       text += `   🔗 ${ev.link}\n`;
       text += `   ✏️  ${ev.newsletterLine}\n`;
@@ -683,10 +750,12 @@ async function main() {
   console.log("  NJ Event Finder — Eventbrite + Posh");
   console.log("=".repeat(60) + "\n");
 
-  const [eventbriteEvents, poshEvents] = await Promise.all([
-    fetchEventbriteEvents(),
-    fetchPoshEvents(),
-  ]);
+  // Run scrapers sequentially — they share a single browser instance
+  const eventbriteEvents = await fetchEventbriteEvents();
+  const poshEvents = await fetchPoshEvents();
+
+  // Always close the shared browser when scraping is done
+  await closeBrowser();
 
   const allEvents = [...eventbriteEvents, ...poshEvents];
 
@@ -698,7 +767,8 @@ async function main() {
   });
 
   if (allEvents.length === 0) {
-    console.log("\n⚠️  No events found. Please check your Eventbrite token and try again.");
+    console.log("\n⚠️  No events found from either source.");
+    console.log("   This may be a temporary scraping issue — try running again.");
     await pool.end();
     return;
   }
@@ -748,6 +818,7 @@ async function main() {
 
 main().catch(async (err) => {
   console.error("Fatal error:", err);
+  await closeBrowser().catch(() => {});
   await pool.end().catch(() => {});
   process.exit(1);
 });

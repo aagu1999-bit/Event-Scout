@@ -98,12 +98,20 @@ Utility scripts package. Each script is a `.ts` file in `src/` with a correspond
 #### `nj-events` script (`scripts/src/nj-events.ts`)
 
 NJ Event Finder for newsletter use. Fetches upcoming NJ events from:
-- **Eventbrite** — via their official REST API (requires `EVENTBRITE_TOKEN` env var)
-- **Posh** — via light scraping (note: Posh is a JS SPA, so results depend on server-side rendering)
+- **Eventbrite** — via Puppeteer web scraping (headless Chromium). Eventbrite currently blocks automated access with Cloudflare bot protection; the script detects this quickly and skips gracefully.
+- **Posh** — via their public tRPC API (`/api/web/v2/trpc/events.fetchMarketplaceEvents`). Queries 10 NJ cities by GPS coordinates; filters results to NJ bounding box; extracts city from venue address. No browser needed. Returns ~150 events per run.
+
+Events are filtered to NJ by coordinate bounding box (lat 38.9–41.4, lng -75.6–-73.9) and/or venue address containing ", NJ".
 
 Outputs two files in `output/`:
 - `nj-events.csv` — spreadsheet with all event fields
 - `nj-events-newsletter.txt` — formatted text grouped by NJ region
 
+Every run is archived to the PostgreSQL `event_archive` table via `@workspace/db`.
+
 Run: `pnpm --filter @workspace/scripts run nj-events`
-Required: set `EVENTBRITE_TOKEN` env var with your Eventbrite Private Token.
+View history: `pnpm --filter @workspace/scripts run view-archive`
+
+Dependencies: `puppeteer`, `puppeteer-extra`, `puppeteer-extra-plugin-stealth`
+System dep: `chromium` (NixOS package, at `/nix/store/.../chromium`)
+The Chromium path is hardcoded in `getBrowser()` — update if Nix rebuilds the store path.

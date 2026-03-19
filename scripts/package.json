@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@workspace/db": "workspace:*",
-    "drizzle-orm": "catalog:"
+    "drizzle-orm": "catalog:",
+    "puppeteer": "^24.39.1"
   },
   "devDependencies": {
     "@types/cheerio": "^0.22.35",
