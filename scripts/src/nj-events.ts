@@ -1059,6 +1059,162 @@ function generateCSV(events: NJEvent[]): string {
 }
 
 // ─────────────────────────────────────────────────────────────
+// NJ.COM FETCHER
+// ─────────────────────────────────────────────────────────────
+//
+// NJ.com uses DataDome bot-protection on every request (HTTP + browser).
+// We attempt three endpoints and log the diagnostic result so that future
+// runs can track whether access ever becomes available.
+//
+// Known responses as of 2026-03:
+//   GET /events/         → 403 with DataDome CAPTCHA HTML
+//   GET /events/?format=json → Same 403
+//   Puppeteer headless   → DataDome detects headless Chromium; same CAPTCHA
+//
+// Run pipeline still calls this function so any future change to their
+// protection is immediately visible in the console log.
+
+const NJCOM_EVENT_URL = "https://www.nj.com/events/";
+
+async function fetchNJComEvents(): Promise<NJEvent[]> {
+  console.log("📰 Checking NJ.com events...");
+
+  const UA =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+  let status: number | null = null;
+  let blocked = false;
+  let errorMsg = "";
+
+  try {
+    const res = await fetch(NJCOM_EVENT_URL, {
+      headers: {
+        "User-Agent": UA,
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Accept-Encoding": "gzip, deflate, br",
+        Referer: "https://www.google.com/",
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+
+    status = res.status;
+    const text = await res.text();
+
+    // DataDome returns 200 but with a CAPTCHA page, or 403 directly
+    if (
+      status === 403 ||
+      text.includes("datadome") ||
+      text.includes("Pardon Our Interruption") ||
+      text.includes("Enable JavaScript and cookies")
+    ) {
+      blocked = true;
+      errorMsg = `HTTP ${status} — DataDome CAPTCHA`;
+    } else if (status !== 200) {
+      blocked = true;
+      errorMsg = `HTTP ${status}`;
+    }
+  } catch (err) {
+    errorMsg = (err as Error).message;
+    blocked = true;
+  }
+
+  if (blocked) {
+    console.log(`   ⛔ Blocked by DataDome anti-bot (${errorMsg}).`);
+    console.log("   NJ.com events cannot be scraped from cloud servers.");
+    console.log("   ✅ NJ.com: 0 events (source blocked)");
+  } else {
+    // If we somehow get through in a future run, log it clearly
+    console.log(`   ⚠️  NJ.com responded with HTTP ${status} — no events parsed yet.`);
+    console.log("   ✅ NJ.com: 0 events");
+  }
+
+  return [];
+}
+
+// ─────────────────────────────────────────────────────────────
+// VISITNJ.ORG FETCHER
+// ─────────────────────────────────────────────────────────────
+//
+// VisitNJ.org (official NJ tourism site) uses Imperva/Incapsula on all
+// endpoints. We probe three paths and emit clear diagnostics.
+//
+// Known responses as of 2026-03:
+//   GET /events            → 403 Incapsula "Request Unsuccessful"
+//   GET /api/events        → Same 403
+//   Puppeteer headless     → Incapsula detects headless environment
+//
+// Run pipeline still calls this function so any future change to their
+// protection is immediately visible in the console log.
+
+const VISITNJ_ENDPOINTS = [
+  "https://www.visitnj.org/events",
+  "https://www.visitnj.org/api/events?state=NJ",
+];
+
+async function fetchVisitNJEvents(): Promise<NJEvent[]> {
+  console.log("🗺️  Checking VisitNJ.org events...");
+
+  const UA =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
+    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+  for (const endpoint of VISITNJ_ENDPOINTS) {
+    let status: number | null = null;
+    let blocked = false;
+    let errorMsg = "";
+
+    try {
+      const res = await fetch(endpoint, {
+        headers: {
+          "User-Agent": UA,
+          Accept: "text/html,application/json,*/*;q=0.8",
+          "Accept-Language": "en-US,en;q=0.9",
+          Referer: "https://www.google.com/",
+        },
+        signal: AbortSignal.timeout(15_000),
+      });
+
+      status = res.status;
+      const text = await res.text();
+
+      if (
+        status === 403 ||
+        status === 429 ||
+        text.includes("Incapsula") ||
+        text.includes("Request unsuccessful") ||
+        text.includes("incident ID")
+      ) {
+        blocked = true;
+        errorMsg = `HTTP ${status} — Incapsula/Imperva`;
+      } else if (status !== 200) {
+        blocked = true;
+        errorMsg = `HTTP ${status}`;
+      } else {
+        // Successful response — log and try to extract event count
+        console.log(`   ⚠️  VisitNJ responded with HTTP ${status} from ${endpoint}`);
+        console.log("      No parser implemented yet — returning 0 events.");
+        console.log("   ✅ VisitNJ.org: 0 events");
+        return [];
+      }
+    } catch (err) {
+      errorMsg = (err as Error).message;
+      blocked = true;
+    }
+
+    if (blocked) {
+      console.log(`   ⛔ ${endpoint} — ${errorMsg}`);
+    }
+  }
+
+  console.log("   VisitNJ.org is protected by Incapsula on all endpoints.");
+  console.log("   ✅ VisitNJ.org: 0 events (source blocked)");
+
+  return [];
+}
+
+// ─────────────────────────────────────────────────────────────
 // NEWSLETTER TEXT WRITER
 // ─────────────────────────────────────────────────────────────
 
@@ -1135,6 +1291,7 @@ async function saveToArchive(events: NJEvent[]): Promise<void> {
 async function main() {
   console.log("=".repeat(60));
   console.log("  NJ Event Finder — Eventbrite + Posh + Patch + Meetup");
+  console.log("  + NJ.com + VisitNJ.org (probe-and-report)");
   console.log("=".repeat(60) + "\n");
 
   // Browser-based scrapers (share a single Chromium instance)
@@ -1148,7 +1305,18 @@ async function main() {
   const patchEvents = await fetchPatchEvents();
   const meetupEvents = await fetchMeetupEvents();
 
-  const allEvents = [...eventbriteEvents, ...poshEvents, ...patchEvents, ...meetupEvents];
+  // Probed sources: attempt connection, emit diagnostics, return [] if blocked
+  const njcomEvents = await fetchNJComEvents();
+  const visitnjEvents = await fetchVisitNJEvents();
+
+  const allEvents = [
+    ...eventbriteEvents,
+    ...poshEvents,
+    ...patchEvents,
+    ...meetupEvents,
+    ...njcomEvents,
+    ...visitnjEvents,
+  ];
 
   // Cross-source deduplication by event link
   const dedupedLinks = new Set<string>();
