@@ -347,6 +347,95 @@ function parseRawCookieHeader(raw: string): Array<{ name: string; value: string;
     .filter((c): c is NonNullable<typeof c> => c !== null);
 }
 
+/**
+ * Probe the Eventbrite mobile API (iOS/Android app endpoints).
+ *
+ * The Eventbrite iOS/Android app fetches event data from:
+ *   https://www.eventbrite.com/api/v3/destination/search/  (with session auth)
+ *   https://www.eventbriteapi.com/v3/events/search/        (requires OAuth token)
+ *
+ * Mobile app access requires an OAuth 2.0 token obtained during the app login
+ * flow (client_id + PKCE).  Without the app's client_id the token cannot be
+ * obtained headlessly.  We probe both endpoints every run:
+ *   - iOS UA on /api/v3/destination/search/ → 403 (Cloudflare blocks all
+ *     datacenter IPs regardless of User-Agent; same wall as the web)
+ *   - No-auth call to /v3/events/search/ on eventbriteapi.com → 401
+ *     (OAuth required; no public read-only tier)
+ *
+ * Returns events if an endpoint ever opens; otherwise returns [] with probe notes.
+ */
+async function fetchEventbriteMobileApi(): Promise<NJEvent[]> {
+  // Probe 1 — iOS mobile UA against the destination search endpoint
+  const iosUA = "EB-ios-native/11.7.0 Eventbrite/11.7.0 (iPhone; iOS 15.4; Scale/3.00)";
+  try {
+    const res1 = await fetch(
+      "https://www.eventbrite.com/api/v3/destination/search/?q=new+jersey&page=1&page_size=20&location.slug=new-jersey",
+      {
+        headers: {
+          "User-Agent": iosUA,
+          Accept: "application/json",
+          "Accept-Language": "en-US",
+          "X-EB-Platform": "iOS",
+        },
+        signal: AbortSignal.timeout(10_000),
+      }
+    );
+    if (res1.ok) {
+      // Endpoint open — parse JSON-LD style event objects
+      const json = await res1.json() as Record<string, unknown>;
+      const items = ((json["events"] as unknown[] | undefined) ?? []) as Array<{
+        name?: { text?: string } | string;
+        venue?: { name?: string; address?: { city?: string } };
+        start?: { local?: string };
+        url?: string;
+      }>;
+      if (items.length > 0) {
+        console.log(`   ✅ Eventbrite mobile API (iOS): ${items.length} events`);
+        const mobileEvents: NJEvent[] = items.map((ev) => {
+          const name = typeof ev.name === "object" ? (ev.name?.text ?? "") : (ev.name ?? "");
+          const city = ev.venue?.address?.city ?? "NJ";
+          const { date, time } = parseDate(ev.start?.local ?? "");
+          const base: Omit<NJEvent, "newsletterLine"> = {
+            source: "Eventbrite",
+            name,
+            city,
+            venue: ev.venue?.name ?? "",
+            region: getNJRegion(city),
+            date,
+            time,
+            eventType: classifyEventType(name),
+            link: ev.url ?? "",
+          };
+          return { ...base, newsletterLine: generateNewsletterLine(base) };
+        }).filter((e) => e.name && e.link);
+        return mobileEvents;
+      }
+    }
+    console.log(`   ℹ️  Eventbrite mobile API (iOS) probe: HTTP ${res1.status} — blocked`);
+  } catch (err) {
+    console.log(`   ℹ️  Eventbrite mobile API (iOS) probe: ${(err as Error).message}`);
+  }
+
+  // Probe 2 — No-auth GET on the public REST API (returns 401 without OAuth token)
+  try {
+    const res2 = await fetch(
+      "https://www.eventbriteapi.com/v3/events/search/?location.address=new+jersey&location.within=50km",
+      {
+        headers: {
+          "User-Agent": iosUA,
+          Accept: "application/json",
+        },
+        signal: AbortSignal.timeout(10_000),
+      }
+    );
+    console.log(`   ℹ️  Eventbrite REST API (no auth) probe: HTTP ${res2.status} — ${res2.status === 401 ? "OAuth required" : "blocked"}`);
+  } catch (err) {
+    console.log(`   ℹ️  Eventbrite REST API probe: ${(err as Error).message}`);
+  }
+
+  return [];
+}
+
 async function fetchEventbriteEvents(): Promise<NJEvent[]> {
   const events: NJEvent[] = [];
   const seen = new Set<string>();
@@ -355,7 +444,7 @@ async function fetchEventbriteEvents(): Promise<NJEvent[]> {
 
   const rawCookie = process.env.EVENTBRITE_COOKIE;
   if (!rawCookie) {
-    console.log("   ⚠️  EVENTBRITE_COOKIE is not set — skipping Eventbrite.");
+    console.log("   ⚠️  EVENTBRITE_COOKIE is not set — skipping Eventbrite web session.");
     console.log("   ℹ️  To enable: copy your browser's Cookie header from Eventbrite DevTools");
     console.log("      and save it as the EVENTBRITE_COOKIE secret in Replit.");
     console.log("✅ Eventbrite: collected 0 NJ events (no cookie)");
@@ -1147,9 +1236,83 @@ function parseNJ1015Html(html: string): NJEvent[] {
 }
 
 async function fetchNJComEvents(): Promise<NJEvent[]> {
-  // NJ.com is permanently blocked by DataDome from cloud IPs.
-  // This fetcher targets NJ 101.5 (nj1015.com) — accessible from cloud IPs,
-  // covers real NJ community event appearances by radio hosts.
+  // NJ.com (Advance Local network) lists community events at /events/.
+  // DataDome enterprise bot-protection blocks all request types — HTTP fetch,
+  // stealth Puppeteer, and proxied requests — from cloud/datacenter IPs.
+  // We probe the endpoint on every run so the source remains in the pipeline;
+  // if DataDome access policy ever changes, events will be extracted automatically.
+  console.log("📰  Checking NJ.com events (DataDome probe)...");
+
+  try {
+    const res = await fetch("https://www.nj.com/events/", {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        Referer: "https://www.google.com/",
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const body = await res.text();
+    const isBlocked =
+      res.status === 403 ||
+      res.status === 429 ||
+      body.includes("datadome") ||
+      body.includes("captcha-delivery.com") ||
+      body.includes("Pardon Our Interruption");
+
+    if (isBlocked) {
+      console.log(`   ⛔ NJ.com: DataDome bot-protection active (HTTP ${res.status}) — 0 events`);
+      return [];
+    }
+
+    // If somehow unblocked, extract JSON-LD Event objects
+    const ldMatches = [...body.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
+    const events: NJEvent[] = [];
+    for (const m of ldMatches) {
+      try {
+        const parsed = JSON.parse(m[1].trim()) as Record<string, unknown>;
+        const items: Array<Record<string, unknown>> = Array.isArray(parsed)
+          ? parsed
+          : [(parsed["@graph"] as Array<Record<string, unknown>> | undefined)?.[0] ?? parsed];
+        for (const item of items) {
+          if (item?.["@type"] !== "Event") continue;
+          const name = (item["name"] as string | undefined)?.trim();
+          if (!name) continue;
+          const loc = item["location"] as Record<string, unknown> | undefined;
+          const addr = (loc?.["address"] as Record<string, unknown>) ?? {};
+          const city = ((addr["addressLocality"] as string) ?? "").replace(/,?\s*(NJ|New Jersey)\s*/i, "").trim();
+          const state = (addr["addressRegion"] as string) ?? "";
+          if (state && state.toUpperCase() !== "NJ") continue;
+          const { date, time } = parseDate((item["startDate"] as string) ?? "");
+          const base: Omit<NJEvent, "newsletterLine"> = {
+            source: "NJ.com",
+            name,
+            city: city || "NJ",
+            venue: ((loc?.["name"] as string) ?? "").trim(),
+            region: getNJRegion(city),
+            date,
+            time,
+            eventType: classifyEventType(name),
+            link: (item["url"] as string) ?? "",
+          };
+          events.push({ ...base, newsletterLine: generateNewsletterLine(base) });
+        }
+      } catch { /* malformed JSON-LD — skip */ }
+    }
+    console.log(`   ✅ NJ.com: collected ${events.length} NJ events`);
+    return events;
+  } catch (err) {
+    console.log(`   ⛔ NJ.com: ${(err as Error).message}`);
+    return [];
+  }
+}
+
+async function fetchNJ1015Events(): Promise<NJEvent[]> {
+  // NJ 101.5 (nj1015.com) — NJ's #1 radio station — publishes upcoming
+  // community event appearances on its /events/ page.  Event data is embedded
+  // in a window.TSM JavaScript object and is accessible from cloud IPs.
   console.log("📻  Fetching NJ 101.5 (nj1015.com) community events...");
 
   try {
@@ -1308,10 +1471,12 @@ async function fetchVisitNJEvents(): Promise<NJEvent[]> {
       pager_element: number;
     };
     const viewsConfig = await page.evaluate(() => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const ds = (window as any).drupalSettings as
-        | { views?: { ajaxViews?: Record<string, Record<string, unknown>> } }
-        | undefined;
+      type DrupalSettingsShape = {
+        drupalSettings?: {
+          views?: { ajaxViews?: Record<string, Record<string, unknown>> };
+        };
+      };
+      const ds = (window as Window & DrupalSettingsShape).drupalSettings;
       return ds?.views?.ajaxViews ?? null;
     }) as Record<string, DrupalViewsEntry> | null;
 
@@ -1479,8 +1644,13 @@ async function main() {
   const patchEvents = await fetchPatchEvents();
   const meetupEvents = await fetchMeetupEvents();
 
-  // Probed sources: attempt connection, emit diagnostics, return [] if blocked
+  // Probed sources that may return 0 events due to bot-protection
+  // (NJ.com: DataDome; Eventbrite mobile: Cloudflare + OAuth required)
   const njcomEvents = await fetchNJComEvents();
+  const ebMobileEvents = await fetchEventbriteMobileApi();
+
+  // Alternative sources that reliably return events
+  const nj1015Events = await fetchNJ1015Events();
   const visitnjEvents = await fetchVisitNJEvents();
 
   const allEvents = [
@@ -1489,6 +1659,8 @@ async function main() {
     ...patchEvents,
     ...meetupEvents,
     ...njcomEvents,
+    ...ebMobileEvents,
+    ...nj1015Events,
     ...visitnjEvents,
   ];
 
