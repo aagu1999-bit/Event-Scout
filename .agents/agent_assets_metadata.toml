@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "gwJ4llzR3r_mOpKTan4pu"
+uri = "file://output/nj-events.csv"
+type = "table"
+title = "NJ Events — with Day & Date columns"
