@@ -1119,6 +1119,39 @@ function escapeCsv(value: string): string {
   return value;
 }
 
+/**
+ * Split a stored date string like "Thu, Mar 19, 2026" into its parts.
+ * Returns { day: "Thursday", date: "Mar 19, 2026" }.
+ * Falls back gracefully for "TBD" or unrecognised formats.
+ */
+function splitDateParts(dateStr: string): { day: string; date: string } {
+  if (!dateStr || dateStr === "TBD") return { day: "TBD", date: "TBD" };
+
+  // Format produced by parseDate(): "Thu, Mar 19, 2026"
+  const m = dateStr.match(/^(\w+),\s+(.+)$/);
+  if (m) {
+    const abbrevToFull: Record<string, string> = {
+      Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday",
+      Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday",
+    };
+    return {
+      day: abbrevToFull[m[1]] ?? m[1],
+      date: m[2], // "Mar 19, 2026"
+    };
+  }
+
+  // Fallback: try to parse any date string and extract day name
+  const d = new Date(dateStr + (dateStr.includes("T") ? "" : "T12:00:00"));
+  if (!isNaN(d.getTime())) {
+    return {
+      day: d.toLocaleDateString("en-US", { weekday: "long" }),
+      date: d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+    };
+  }
+
+  return { day: "TBD", date: dateStr };
+}
+
 function generateCSV(events: NJEvent[]): string {
   const headers = [
     "Source",
@@ -1126,6 +1159,7 @@ function generateCSV(events: NJEvent[]): string {
     "City",
     "Venue",
     "NJ Region",
+    "Day",
     "Date",
     "Time",
     "Event Type / Vibe",
@@ -1133,22 +1167,24 @@ function generateCSV(events: NJEvent[]): string {
     "Newsletter Description",
   ];
 
-  const rows = events.map((ev) =>
-    [
+  const rows = events.map((ev) => {
+    const { day, date } = splitDateParts(ev.date);
+    return [
       ev.source,
       ev.name,
       ev.city,
       ev.venue,
       ev.region,
-      ev.date,
+      day,
+      date,
       ev.time,
       ev.eventType,
       ev.link,
       ev.newsletterLine,
     ]
       .map(escapeCsv)
-      .join(",")
-  );
+      .join(",");
+  });
 
   return [headers.join(","), ...rows].join("\n");
 }
