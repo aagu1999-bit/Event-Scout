@@ -94,3 +94,16 @@ Generated React Query hooks and fetch client from the OpenAPI spec (e.g. `useHea
 ### `scripts` (`@workspace/scripts`)
 
 Utility scripts package. Each script is a `.ts` file in `src/` with a corresponding npm script in `package.json`. Run scripts via `pnpm --filter @workspace/scripts run <script>`. Scripts can import any workspace package (e.g., `@workspace/db`) by adding it as a dependency in `scripts/package.json`.
+
+#### `nj-events` script (`scripts/src/nj-events.ts`)
+
+NJ Event Finder for newsletter use. Fetches upcoming NJ events from:
+- **Eventbrite** — via their official REST API (requires `EVENTBRITE_TOKEN` env var)
+- **Posh** — via light scraping (note: Posh is a JS SPA, so results depend on server-side rendering)
+
+Outputs two files in `output/`:
+- `nj-events.csv` — spreadsheet with all event fields
+- `nj-events-newsletter.txt` — formatted text grouped by NJ region
+
+Run: `pnpm --filter @workspace/scripts run nj-events`
+Required: set `EVENTBRITE_TOKEN` env var with your Eventbrite Private Token.
