@@ -294,14 +294,6 @@ Total events found: 156
    ✏️  An Arts & Culture event at Lotus Rooftop in Passaic on Tue, Mar 24, 2026 at 10:00 PM — don't miss it!
    Source: Posh
 
-📅 Paraíso
-   📍 Damballa, Newark
-   🕐 Thu, Mar 26, 2026 at 12:00 AM
-   🎭 Other
-   🔗 https://posh.vip/e/paraiso-5
-   ✏️  An event at Damballa in Newark on Thu, Mar 26, 2026 at 12:00 AM — don't miss it!
-   Source: Posh
-
 📅 Meet The Owner Wine Tasting w/ Marco Oberto of Ciabot Berton
    📍 Consigliere, Newark
    🕐 Thu, Mar 26, 2026 at 10:00 PM
@@ -898,6 +890,14 @@ A Diapers & Kink Play Party
    🎭 Food & Drink
    🔗 https://posh.vip/e/sip-and-slow-jams-presents-a-seat-next-to-her
    ✏️  A Food & Drink event at Saint James Libations in Newark on Sun, Apr 19, 2026 at 12:00 AM — don't miss it!
+   Source: Posh
+
+📅 WrestleMania Weekend NYC 2026 – Skybar Rooftop Viewing Party Queens NY
+   📍 45-06 Pearson St, Newark
+   🕐 Sun, Apr 19, 2026 at 9:00 PM
+   🎭 Arts & Culture
+   🔗 https://posh.vip/e/wrestlemania-weekend-nyc-2026-skybar-rooftop-viewing-party-queens-ny-1
+   ✏️  An Arts & Culture event at 45-06 Pearson St in Newark on Sun, Apr 19, 2026 at 9:00 PM — don't miss it!
    Source: Posh
 
 📅 Tension NYC
