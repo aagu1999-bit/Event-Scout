@@ -112,6 +112,16 @@ Every run is archived to the PostgreSQL `event_archive` table via `@workspace/db
 Run: `pnpm --filter @workspace/scripts run nj-events`
 View history: `pnpm --filter @workspace/scripts run view-archive`
 
+**Eventbrite cookie setup** — Eventbrite is protected by Cloudflare bot detection. To bypass it:
+1. Use a secondary (throwaway) Eventbrite account — not your main one
+2. Log in at eventbrite.com in Chrome/Edge/Brave
+3. Go to `https://www.eventbrite.com/d/nj--new-jersey/events/`
+4. Open DevTools (F12) → Network tab → refresh the page
+5. Click any request to eventbrite.com → Request Headers → copy the full `Cookie:` value
+6. Save it as the `EVENTBRITE_COOKIE` secret in Replit Secrets
+- Cookie expires every 2–4 weeks; re-extract and update the secret when Eventbrite returns 0 events
+- The script detects expired cookies and shows a reminder message
+
 Dependencies: `puppeteer`, `puppeteer-extra`, `puppeteer-extra-plugin-stealth`
 System dep: `chromium` (NixOS package, at `/nix/store/.../chromium`)
 The Chromium path is hardcoded in `getBrowser()` — update if Nix rebuilds the store path.
