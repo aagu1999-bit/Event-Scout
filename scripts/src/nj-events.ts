@@ -25,6 +25,7 @@ import { writeFileSync, mkdirSync, existsSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import * as cheerio from "cheerio";
+import { db, pool, eventArchiveTable } from "@workspace/db";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -640,6 +641,40 @@ function generateNewsletterText(events: NJEvent[]): string {
 }
 
 // ─────────────────────────────────────────────────────────────
+// DATABASE ARCHIVE
+// ─────────────────────────────────────────────────────────────
+
+async function saveToArchive(events: NJEvent[]): Promise<void> {
+  if (events.length === 0) return;
+
+  const runDate = new Date();
+  const rows = events.map((ev) => ({
+    runDate,
+    source: ev.source,
+    name: ev.name,
+    city: ev.city,
+    venue: ev.venue,
+    region: ev.region,
+    date: ev.date,
+    time: ev.time,
+    eventType: ev.eventType,
+    link: ev.link,
+    newsletterLine: ev.newsletterLine,
+  }));
+
+  // Insert in batches of 100 to avoid query size limits
+  const BATCH = 100;
+  let saved = 0;
+  for (let i = 0; i < rows.length; i += BATCH) {
+    await db.insert(eventArchiveTable).values(rows.slice(i, i + BATCH));
+    saved += Math.min(BATCH, rows.length - i);
+  }
+
+  console.log(`\n🗄️  Archived ${saved} events to the database.`);
+  console.log(`   View history: pnpm --filter @workspace/scripts run view-archive`);
+}
+
+// ─────────────────────────────────────────────────────────────
 // MAIN
 // ─────────────────────────────────────────────────────────────
 
@@ -664,6 +699,7 @@ async function main() {
 
   if (allEvents.length === 0) {
     console.log("\n⚠️  No events found. Please check your Eventbrite token and try again.");
+    await pool.end();
     return;
   }
 
@@ -678,14 +714,22 @@ async function main() {
   writeFileSync(csvPath, generateCSV(allEvents), "utf8");
   writeFileSync(txtPath, generateNewsletterText(allEvents), "utf8");
 
+  // Save to archive database
+  try {
+    await saveToArchive(allEvents);
+  } catch (err) {
+    console.warn("\n⚠️  Could not save to archive database:", (err as Error).message);
+    console.warn("   Your CSV and text files are still saved. Check DATABASE_URL is set.");
+  }
+
   console.log("\n" + "=".repeat(60));
   console.log(`✅ Done! Found ${allEvents.length} total events.\n`);
   console.log(`📊 Breakdown by region:`);
 
   const regions = ["North NJ", "Central NJ", "South NJ", "Unknown"] as const;
   for (const r of regions) {
-    const count = allEvents.filter((e) => e.region === r).length;
-    if (count > 0) console.log(`   ${r}: ${count} events`);
+    const cnt = allEvents.filter((e) => e.region === r).length;
+    if (cnt > 0) console.log(`   ${r}: ${cnt} events`);
   }
 
   console.log(`\n📊 Breakdown by source:`);
@@ -698,9 +742,12 @@ async function main() {
   console.log(`   CSV (open in Excel/Sheets): ${csvPath}`);
   console.log(`   Newsletter text:            ${txtPath}`);
   console.log("=".repeat(60));
+
+  await pool.end();
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error("Fatal error:", err);
+  await pool.end().catch(() => {});
   process.exit(1);
 });
