@@ -1,5 +1,5 @@
 /**
- * NJ Event Finder — Eventbrite + Posh
+ * NJ Event Finder — Eventbrite + Posh + Patch + Meetup
  *
  * Searches for upcoming events in New Jersey and outputs a CSV file
  * with all the details you need for your newsletter.
@@ -13,6 +13,23 @@
  *
  * VIEW HISTORY:
  *   pnpm --filter @workspace/scripts run view-archive
+ *
+ * SOURCES:
+ *   Posh     — tRPC API, no auth needed. ~150 events per run.
+ *   Eventbrite — Cookie-injected browser session (set EVENTBRITE_COOKIE secret).
+ *               Cloudflare IP-binding means cookie injection yields 0 results from
+ *               cloud servers. Documented here; use TicketMaster as future replacement.
+ *   Patch.com — Next.js __NEXT_DATA__ JSON scraped from 20 NJ town calendar pages.
+ *               No browser needed. Covers community, local, and grassroots events.
+ *   Meetup   — Public GraphQL API (gql2 endpoint, no auth). Queries 15 NJ-relevant
+ *               keywords and filters by venue.state === "NJ". 100-200 events per run.
+ *
+ * SOURCES INVESTIGATED BUT BLOCKED:
+ *   NJ.com   — DataDome CAPTCHA on all HTTP requests. No public API.
+ *   VisitNJ  — Imperva/Incapsula on both HTML and API endpoints.
+ *   Eventbrite mobile API — Returns 405 on all GET endpoints; mobile app uses
+ *               OAuth tokens obtained during login flow (not extractable without
+ *               app reverse-engineering). Same Cloudflare wall as the web.
  */
 
 import { writeFileSync, mkdirSync, existsSync } from "fs";
@@ -96,6 +113,13 @@ const CENTRAL_NJ: Set<string> = new Set([
   "south toms river", "berkeley", "manchester", "jackson", "plumsted",
   // Hunterdon County (southern)
   "lambertville", "frenchtown",
+  // Monmouth County additional
+  "matawan", "cream ridge", "lake como", "upper freehold", "colts neck",
+  "keansburg", "hazlet", "keyport", "union beach", "aberdeen", "marlboro",
+  // Middlesex County additional
+  "monroe township", "monroe", "south river", "milltown", "helmetta",
+  // Somerset County additional
+  "montgomery", "montgomery township", "rocky hill", "peapack",
 ]);
 
 const SOUTH_NJ: Set<string> = new Set([
@@ -126,6 +150,15 @@ const SOUTH_NJ: Set<string> = new Set([
   "manahawkin", "stafford", "little egg harbor", "tuckerton",
   "barnegat", "ship bottom", "surf city", "long beach township",
   "harvey cedars", "beach haven", "forked river",
+  // Burlington County
+  "westampton", "eastampton", "eastampton township", "westampton township",
+  "tabernacle", "southampton", "mount laurel", "willingboro", "edgewater park",
+  "moorestown", "delran", "cinnaminson", "riverton", "palmyra", "burlington city",
+  // Camden County (south)
+  "westmont", "west berlin", "berlin", "somerdale", "clementon",
+  "gibbsboro", "runnemede", "bellmawr", "gloucester city",
+  // Ocean County misc
+  "waretown", "forked river", "toms river",
 ]);
 
 function getNJRegion(city: string): "North NJ" | "Central NJ" | "South NJ" | "Unknown" {
@@ -646,6 +679,341 @@ async function fetchPoshEvents(): Promise<NJEvent[]> {
 }
 
 // ─────────────────────────────────────────────────────────────
+// PATCH.COM SCRAPER (Next.js __NEXT_DATA__ — no browser needed)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * Patch.com town calendar pages embed all event data inside a
+ * <script id="__NEXT_DATA__"> JSON block at page load time.
+ * We fetch each town's calendar page, parse the JSON, and extract
+ * events from mainContent.allEvents (an object keyed by Unix timestamps).
+ *
+ * BLOCKED: Statewide /new-jersey/across-nj/calendar only returns 1–2 events.
+ * Solution: query individual NJ town pages (18 towns covering all regions).
+ */
+
+const PATCH_NJ_TOWNS = [
+  // North NJ
+  { slug: "jersey-city",    city: "Jersey City" },
+  { slug: "hoboken",        city: "Hoboken" },
+  { slug: "montclair",      city: "Montclair" },
+  { slug: "parsippany",     city: "Parsippany" },
+  { slug: "livingston",     city: "Livingston" },
+  { slug: "morristown",     city: "Morristown" },
+  { slug: "hackensack-nj",  city: "Hackensack" },
+  { slug: "elizabeth-nj",   city: "Elizabeth" },
+  { slug: "woodbridge",     city: "Woodbridge" },
+  // Central NJ
+  { slug: "piscataway-nj",  city: "Piscataway" },
+  { slug: "hamilton-nj",    city: "Hamilton" },
+  { slug: "princeton",      city: "Princeton" },
+  { slug: "freehold",       city: "Freehold" },
+  { slug: "asbury-park",    city: "Asbury Park" },
+  { slug: "brick",          city: "Brick" },
+  // South NJ
+  { slug: "camden-nj",      city: "Camden" },
+  { slug: "trenton-nj",     city: "Trenton" },
+  { slug: "atlantic-city-nj", city: "Atlantic City" },
+];
+
+interface PatchEvent {
+  id?: string;
+  title?: string;
+  displayDate?: string;
+  displayDateTimestamp?: number;
+  canonicalUrl?: string;
+  address?: {
+    name?: string;
+    streetAddress?: string;
+    city?: string;
+    region?: string;
+    country?: string;
+  };
+  patch?: {
+    name?: string;
+    region?: { abbreviation?: string };
+  };
+}
+
+interface PatchNextData {
+  props?: {
+    pageProps?: {
+      mainContent?: {
+        totalCount?: number;
+        allEvents?: Record<string, PatchEvent[]>;
+      };
+    };
+  };
+}
+
+async function fetchPatchEvents(): Promise<NJEvent[]> {
+  console.log("\n📰 Fetching Patch.com NJ events...");
+
+  const allEvents: NJEvent[] = [];
+  const seen = new Set<string>();
+
+  for (const town of PATCH_NJ_TOWNS) {
+    const url = `https://patch.com/new-jersey/${town.slug}/calendar`;
+    try {
+      const res = await fetch(url, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+          "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+        signal: AbortSignal.timeout(12000),
+      });
+
+      if (!res.ok) {
+        process.stdout.write(`   ${town.city}: HTTP ${res.status}\n`);
+        continue;
+      }
+
+      const html = await res.text();
+
+      // Extract the Next.js server-side data JSON blob
+      const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+      if (!match) {
+        process.stdout.write(`   ${town.city}: no data\n`);
+        continue;
+      }
+
+      const nextData = JSON.parse(match[1]) as PatchNextData;
+      const allEventsMap = nextData?.props?.pageProps?.mainContent?.allEvents ?? {};
+
+      // allEvents is keyed by Unix timestamps; each value is an array of events
+      let added = 0;
+      for (const dayEvents of Object.values(allEventsMap)) {
+        for (const ev of dayEvents) {
+          const title = ev.title?.trim() ?? "";
+          if (!title || title.length < 3) continue;
+
+          // Only keep NJ-region events (Patch shares events across state borders)
+          const regionAbbr = ev.patch?.region?.abbreviation ?? "";
+          if (regionAbbr && regionAbbr !== "NJ") continue;
+
+          const canonicalUrl = ev.canonicalUrl ?? "";
+          const link = canonicalUrl ? `https://patch.com${canonicalUrl}` : "";
+          const key = link || title;
+          if (seen.has(key)) continue;
+          seen.add(key);
+
+          // Skip virtual/online events that have no physical location
+          const addressName = ev.address?.name ?? "";
+          const addressCity = ev.address?.city?.trim() ?? "";
+          if (/virtual|online/i.test(addressName) && !addressCity) continue;
+
+          // City: prefer address.city, fall back to patch community name, then town fallback
+          const rawCity = (addressCity || ev.patch?.name?.trim() || town.city)
+            .replace(/,?\s*(NJ|New Jersey)\s*/i, "")
+            .trim();
+
+          // Venue name: address.name if meaningful
+          const venueName = addressName && !["Virtual", "Online", ""].includes(addressName)
+            ? addressName
+            : "";
+
+          const { date, time } = parseDate(ev.displayDate ?? "");
+
+          const base: Omit<NJEvent, "newsletterLine"> = {
+            source: "Patch",
+            name: title,
+            city: rawCity,
+            venue: venueName,
+            region: getNJRegion(rawCity),
+            date,
+            time,
+            eventType: classifyEventType(title),
+            link,
+          };
+          allEvents.push({ ...base, newsletterLine: generateNewsletterLine(base) });
+          added++;
+        }
+      }
+
+      process.stdout.write(`   ${town.city}: ${added} events\n`);
+    } catch (err) {
+      process.stdout.write(`   ${town.city}: error — ${(err as Error).message}\n`);
+    }
+
+    // Polite delay between requests
+    await delay(250);
+  }
+
+  console.log(`✅ Patch: collected ${allEvents.length} NJ events`);
+  return allEvents;
+}
+
+// ─────────────────────────────────────────────────────────────
+// MEETUP.COM FETCHER (public GraphQL API — no auth needed)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * Meetup exposes a public GraphQL endpoint at /gql2 that allows
+ * unauthenticated event searches. We query multiple NJ-relevant
+ * keywords, filter by venue.state === "NJ", and deduplicate by eventUrl.
+ *
+ * The `eventSearch` query requires a non-empty `query` string; an
+ * empty string returns 0 results. We rotate through ~15 topic keywords
+ * to get broad coverage across event categories.
+ *
+ * Coordinates center: NJ geographic center (lat 40.0, lon -74.5) with
+ * a 75-mile radius that covers the whole state.
+ */
+
+const MEETUP_KEYWORDS = [
+  "social", "community", "networking", "workshop", "class",
+  "outdoor", "hiking", "fitness", "yoga", "dance",
+  "music", "art", "food", "tech", "family",
+];
+
+const MEETUP_GQL_ENDPOINT = "https://www.meetup.com/gql2";
+const MEETUP_LAT = 40.0;
+const MEETUP_LON = -74.5;
+const MEETUP_RADIUS = 75;
+
+interface MeetupEvent {
+  id?: string;
+  title?: string;
+  dateTime?: string;
+  endTime?: string;
+  eventUrl?: string;
+  venue?: {
+    name?: string;
+    city?: string;
+    state?: string;
+    country?: string;
+    lat?: number;
+    lon?: number;
+  };
+  group?: { name?: string; urlname?: string };
+}
+
+interface MeetupGqlResponse {
+  data?: {
+    eventSearch?: {
+      edges?: Array<{ node?: MeetupEvent }>;
+    };
+  };
+  errors?: Array<{ message: string }>;
+}
+
+async function fetchMeetupEvents(): Promise<NJEvent[]> {
+  console.log("\n🤝 Fetching Meetup NJ events (GraphQL)...");
+
+  const allEvents: NJEvent[] = [];
+  const seen = new Set<string>();
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const startDateRange = today.toISOString().replace("Z", "-05:00");
+
+  for (const keyword of MEETUP_KEYWORDS) {
+    const query = `{
+      eventSearch(
+        filter: {
+          query: "${keyword}"
+          lat: ${MEETUP_LAT}
+          lon: ${MEETUP_LON}
+          radius: ${MEETUP_RADIUS}
+          startDateRange: "${startDateRange}"
+        }
+        first: 50
+      ) {
+        edges {
+          node {
+            id
+            title
+            dateTime
+            eventUrl
+            venue { name city state country }
+            group { name urlname }
+          }
+        }
+      }
+    }`;
+
+    try {
+      const res = await fetch(MEETUP_GQL_ENDPOINT, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+          "Accept": "application/json",
+        },
+        body: JSON.stringify({ query }),
+        signal: AbortSignal.timeout(12000),
+      });
+
+      if (!res.ok) {
+        process.stdout.write(`   "${keyword}": HTTP ${res.status}\n`);
+        continue;
+      }
+
+      const json = (await res.json()) as MeetupGqlResponse;
+      if (json.errors?.length) {
+        process.stdout.write(`   "${keyword}": API error — ${json.errors[0].message}\n`);
+        continue;
+      }
+
+      const edges = json.data?.eventSearch?.edges ?? [];
+      let added = 0;
+
+      for (const edge of edges) {
+        const ev = edge.node;
+        if (!ev) continue;
+
+        // Filter to NJ only
+        const state = ev.venue?.state ?? "";
+        if (state.toUpperCase() !== "NJ") continue;
+
+        // Skip events without a physical NJ venue (online-only)
+        const venueCity = ev.venue?.city?.trim() ?? "";
+        if (!venueCity) continue;
+        const venueLower = (ev.venue?.name ?? "").toLowerCase();
+        if (/online|virtual|zoom|webinar|web meeting/i.test(venueLower)) continue;
+
+        const link = ev.eventUrl ?? "";
+        const key = link || (ev.title ?? "");
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+
+        const title = ev.title?.trim() ?? "";
+        if (!title) continue;
+
+        const city = venueCity.replace(/,?\s*(NJ|New Jersey)\s*/i, "").trim();
+        const venueName = ev.venue?.name?.trim() ?? "";
+
+        const { date, time } = parseDate(ev.dateTime ?? "");
+
+        const base: Omit<NJEvent, "newsletterLine"> = {
+          source: "Meetup",
+          name: title,
+          city,
+          venue: venueName !== city ? venueName : "",
+          region: getNJRegion(city),
+          date,
+          time,
+          eventType: classifyEventType(title + " " + (ev.group?.name ?? "")),
+          link,
+        };
+        allEvents.push({ ...base, newsletterLine: generateNewsletterLine(base) });
+        added++;
+      }
+
+      process.stdout.write(`   "${keyword}": ${added} new NJ events\n`);
+    } catch (err) {
+      process.stdout.write(`   "${keyword}": error — ${(err as Error).message}\n`);
+    }
+
+    await delay(200);
+  }
+
+  console.log(`✅ Meetup: collected ${allEvents.length} NJ events`);
+  return allEvents;
+}
+
+// ─────────────────────────────────────────────────────────────
 // CSV WRITER
 // ─────────────────────────────────────────────────────────────
 
@@ -766,27 +1134,42 @@ async function saveToArchive(events: NJEvent[]): Promise<void> {
 
 async function main() {
   console.log("=".repeat(60));
-  console.log("  NJ Event Finder — Eventbrite + Posh");
+  console.log("  NJ Event Finder — Eventbrite + Posh + Patch + Meetup");
   console.log("=".repeat(60) + "\n");
 
-  // Run scrapers sequentially — they share a single browser instance
+  // Browser-based scrapers (share a single Chromium instance)
   const eventbriteEvents = await fetchEventbriteEvents();
-  const poshEvents = await fetchPoshEvents();
 
-  // Always close the shared browser when scraping is done
+  // Always close the shared browser when browser-based scraping is done
   await closeBrowser();
 
-  const allEvents = [...eventbriteEvents, ...poshEvents];
+  // API/HTTP scrapers (no browser needed — run in sequence to be polite)
+  const poshEvents = await fetchPoshEvents();
+  const patchEvents = await fetchPatchEvents();
+  const meetupEvents = await fetchMeetupEvents();
+
+  const allEvents = [...eventbriteEvents, ...poshEvents, ...patchEvents, ...meetupEvents];
+
+  // Cross-source deduplication by event link
+  const dedupedLinks = new Set<string>();
+  const deduped: NJEvent[] = [];
+  for (const ev of allEvents) {
+    const key = ev.link || ev.name;
+    if (dedupedLinks.has(key)) continue;
+    dedupedLinks.add(key);
+    deduped.push(ev);
+  }
+  const finalEvents = deduped;
 
   // Sort by date
-  allEvents.sort((a, b) => {
+  finalEvents.sort((a, b) => {
     if (a.date === "TBD") return 1;
     if (b.date === "TBD") return -1;
     return new Date(a.date).getTime() - new Date(b.date).getTime();
   });
 
-  if (allEvents.length === 0) {
-    console.log("\n⚠️  No events found from either source.");
+  if (finalEvents.length === 0) {
+    console.log("\n⚠️  No events found from any source.");
     console.log("   This may be a temporary scraping issue — try running again.");
     await pool.end();
     return;
@@ -800,31 +1183,31 @@ async function main() {
   const csvPath = join(OUTPUT_DIR, "nj-events.csv");
   const txtPath = join(OUTPUT_DIR, "nj-events-newsletter.txt");
 
-  writeFileSync(csvPath, generateCSV(allEvents), "utf8");
-  writeFileSync(txtPath, generateNewsletterText(allEvents), "utf8");
+  writeFileSync(csvPath, generateCSV(finalEvents), "utf8");
+  writeFileSync(txtPath, generateNewsletterText(finalEvents), "utf8");
 
   // Save to archive database
   try {
-    await saveToArchive(allEvents);
+    await saveToArchive(finalEvents);
   } catch (err) {
     console.warn("\n⚠️  Could not save to archive database:", (err as Error).message);
     console.warn("   Your CSV and text files are still saved. Check DATABASE_URL is set.");
   }
 
   console.log("\n" + "=".repeat(60));
-  console.log(`✅ Done! Found ${allEvents.length} total events.\n`);
+  console.log(`✅ Done! Found ${finalEvents.length} total events (after deduplication).\n`);
   console.log(`📊 Breakdown by region:`);
 
   const regions = ["North NJ", "Central NJ", "South NJ", "Unknown"] as const;
   for (const r of regions) {
-    const cnt = allEvents.filter((e) => e.region === r).length;
+    const cnt = finalEvents.filter((e) => e.region === r).length;
     if (cnt > 0) console.log(`   ${r}: ${cnt} events`);
   }
 
   console.log(`\n📊 Breakdown by source:`);
-  const sources = [...new Set(allEvents.map((e) => e.source))];
+  const sources = [...new Set(finalEvents.map((e) => e.source))];
   for (const s of sources) {
-    console.log(`   ${s}: ${allEvents.filter((e) => e.source === s).length} events`);
+    console.log(`   ${s}: ${finalEvents.filter((e) => e.source === s).length} events`);
   }
 
   console.log(`\n📁 Output files:`);
