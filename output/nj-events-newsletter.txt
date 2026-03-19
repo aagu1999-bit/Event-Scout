@@ -1,9 +1,9 @@
 NJ EVENTS DIGEST
 Generated: Thursday, March 19, 2026
-Total events found: 524
+Total events found: 523
 ============================================================
 
-▶ NORTH NJ (243 events)
+▶ NORTH NJ (242 events)
 ────────────────────────────────────────
 
 📅 BLK LV - GAME NIGHT
@@ -14,20 +14,20 @@ Total events found: 524
    ✏️  An event at Best Kept Secret (2nd Floor) in Hillside on Thu, Mar 19, 2026 at 11:30 PM — don't miss it!
    Source: Posh
 
-📅 Loopwell x Merrill Lynch: Financial Well-Being – Navigating Life’s Transitions
-   📍 Loopwell, Montclair
-   🕐 Thu, Mar 19, 2026 at 11:00 PM
-   🎭 Other
-   🔗 https://patch.com/new-jersey/montclair/calendar/event/20260319/e85d3b3b-6e6a-4c10-91bb-0b43e4321e9f/loopwell-x-merrill-lynch-financial-well-being-navigating-life-s-transitions
-   ✏️  An event at Loopwell in Montclair on Thu, Mar 19, 2026 at 11:00 PM — don't miss it!
-   Source: Patch
-
 📅 Backroads of the Americas – Solo Guitar Concert (Diego Garcia "Twanguero")
    📍 The Unitarian Universalist Congregation at Montclair, Montclair
    🕐 Thu, Mar 19, 2026 at 11:00 PM
    🎭 Music
    🔗 https://patch.com/new-jersey/montclair/calendar/event/20260319/b7dd2d13-d480-4933-b920-57cd70a86163/backroads-of-the-americas-solo-guitar-concert-diego-garcia-twanguero
    ✏️  A Music event at The Unitarian Universalist Congregation at Montclair in Montclair on Thu, Mar 19, 2026 at 11:00 PM — don't miss it!
+   Source: Patch
+
+📅 Loopwell x Merrill Lynch: Financial Well-Being – Navigating Life’s Transitions
+   📍 Loopwell, Montclair
+   🕐 Thu, Mar 19, 2026 at 11:00 PM
+   🎭 Other
+   🔗 https://patch.com/new-jersey/montclair/calendar/event/20260319/e85d3b3b-6e6a-4c10-91bb-0b43e4321e9f/loopwell-x-merrill-lynch-financial-well-being-navigating-life-s-transitions
+   ✏️  An event at Loopwell in Montclair on Thu, Mar 19, 2026 at 11:00 PM — don't miss it!
    Source: Patch
 
 📅 College Admissions Q&A - Calling all Local Families
@@ -158,20 +158,20 @@ Total events found: 524
    ✏️  An event at Yoga Mechanics Montclair in Montclair on Fri, Mar 20, 2026 at 10:45 PM — don't miss it!
    Source: Patch
 
-📅 Unforgettable Fire/Fix You
-   📍 The Wellmont Theater, Montclair
-   🕐 Fri, Mar 20, 2026 at 11:00 PM
-   🎭 Other
-   🔗 https://patch.com/new-jersey/montclair/calendar/event/20260320/ecaaad52-097d-41a1-b9ed-2369467fd10a/unforgettable-fire-fix-you
-   ✏️  An event at The Wellmont Theater in Montclair on Fri, Mar 20, 2026 at 11:00 PM — don't miss it!
-   Source: Patch
-
 📅 TEA & TAROT ~ With Gina Devine
    📍 The Space, Montclair
    🕐 Fri, Mar 20, 2026 at 11:00 PM
    🎭 Other
    🔗 https://patch.com/new-jersey/montclair/calendar/event/20260320/546f0928-3f90-4feb-a7f6-1581e86cfdda/tea-tarot-with-gina-devine
    ✏️  An event at The Space in Montclair on Fri, Mar 20, 2026 at 11:00 PM — don't miss it!
+   Source: Patch
+
+📅 Unforgettable Fire/Fix You
+   📍 The Wellmont Theater, Montclair
+   🕐 Fri, Mar 20, 2026 at 11:00 PM
+   🎭 Other
+   🔗 https://patch.com/new-jersey/montclair/calendar/event/20260320/ecaaad52-097d-41a1-b9ed-2369467fd10a/unforgettable-fire-fix-you
+   ✏️  An event at The Wellmont Theater in Montclair on Fri, Mar 20, 2026 at 11:00 PM — don't miss it!
    Source: Patch
 
 📅 Senior Happening: Fred Miller Presents "How Ya Gonna Keep Em Down on the Farm?
@@ -572,14 +572,6 @@ Total events found: 524
    🎭 Other
    🔗 https://patch.com/new-jersey/montclair/calendar/event/20260322/1634f867-da24-4c6f-854c-198c19c8dc27/tantra-date-for-couples-spring-awakening-sunday-march-22nd-in-montclair-nj
    ✏️  An event at The Space in Montclair on Sun, Mar 22, 2026 at 1:00 PM — don't miss it!
-   Source: Patch
-
-📅 The Tomeka Reid/Marty Ehrlich Duo
-   📍 Montclair Public Library, Montclair
-   🕐 Sun, Mar 22, 2026 at 8:00 PM
-   🎭 Arts & Culture
-   🔗 https://patch.com/new-jersey/montclair/calendar/event/20260322/2e029cbd-df25-423a-bb12-9040dae9d7b4/the-tomeka-reid-marty-ehrlich-duo
-   ✏️  An Arts & Culture event at Montclair Public Library in Montclair on Sun, Mar 22, 2026 at 8:00 PM — don't miss it!
    Source: Patch
 
 📅 Breathwork with Julie & Billy
