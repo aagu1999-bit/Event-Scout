@@ -1,9 +1,9 @@
 NJ EVENTS DIGEST
 Generated: Thursday, March 19, 2026
-Total events found: 523
+Total events found: 543
 ============================================================
 
-▶ NORTH NJ (242 events)
+▶ NORTH NJ (241 events)
 ────────────────────────────────────────
 
 📅 BLK LV - GAME NIGHT
@@ -260,14 +260,6 @@ Total events found: 523
    🎭 Other
    🔗 https://posh.vip/e/high-pilates-sponsored-by-gron
    ✏️  An event at Build & Create Lounge (Plant Base Dispensary) in Plainfield on Sat, Mar 21, 2026 at 3:00 PM — don't miss it!
-   Source: Posh
-
-📅 CLUB 111 - Refined
-   📍 CLUB 111, Plainfield
-   🕐 Sat, Mar 21, 2026 at 1:00 AM
-   🎭 Other
-   🔗 https://posh.vip/e/club-111-2026-3-21-6-0
-   ✏️  An event at CLUB 111 in Plainfield on Sat, Mar 21, 2026 at 1:00 AM — don't miss it!
    Source: Posh
 
 📅 RNBurn Full Body & HIIT
@@ -870,6 +862,14 @@ Total events found: 523
    ✏️  An event at Mannion's Irish Pub in Somerville on Thu, Mar 26, 2026 at 10:00 PM — don't miss it!
    Source: Meetup
 
+📅 DLab
+   📍 DLab Destino Lounge and Bar, Elizabeth
+   🕐 Fri, Mar 27, 2026 at 12:00 AM
+   🎭 Other
+   🔗 https://posh.vip/e/dlab
+   ✏️  An event at DLab Destino Lounge and Bar in Elizabeth on Fri, Mar 27, 2026 at 12:00 AM — don't miss it!
+   Source: Posh
+
 📅 SOUP THURSDAYS
    📍 DICK & JANE'S, Newark
    🕐 Fri, Mar 27, 2026 at 12:00 AM
@@ -1030,14 +1030,6 @@ Total events found: 523
    ✏️  A Fashion event at Eko Atlantic Restaurant in Newark on Sat, Mar 28, 2026 at 9:00 PM — don't miss it!
    Source: Posh
 
-📅 JORY BOY Live Appearance
-   📍 The secret , Newark
-   🕐 Sat, Mar 28, 2026 at 1:00 AM
-   🎭 Other
-   🔗 https://posh.vip/e/jory-boy-live-appearance
-   ✏️  An event at The secret  in Newark on Sat, Mar 28, 2026 at 1:00 AM — don't miss it!
-   Source: Posh
-
 📅 Jersey City Pizza Fest
    📍 Jersey City
    🕐 Sat, Mar 28, 2026 at 5:00 PM
@@ -1108,14 +1100,6 @@ Total events found: 523
    🎭 Other
    🔗 https://posh.vip/e/winta-warma-daytime-strictly-vinyl-sessions-6
    ✏️  An event at Cultcha Palace in Newark on Sun, Mar 29, 2026 at 6:00 PM — don't miss it!
-   Source: Posh
-
-📅 MARCH MADNESS @ THE ROSE NYC (18+)
-   📍 The Rose, Newark
-   🕐 Sun, Mar 29, 2026 at 3:00 AM
-   🎭 Other
-   🔗 https://posh.vip/e/march-madness-the-rose-nyc-18
-   ✏️  An event at The Rose in Newark on Sun, Mar 29, 2026 at 3:00 AM — don't miss it!
    Source: Posh
 
 📅 SOCA  THERAPY
@@ -1831,6 +1815,14 @@ Edtion 01: The Founder
    ✏️  An event at American Legion in Parsippany-Troy Hills on Sat, May 16, 2026 at 10:00 PM — don't miss it!
    Source: Patch
 
+📅 Big Yellow Van at the Dunellen Street Fair
+   📍 NJ 101.5 Event, Dunellen
+   🕐 Sun, Sep 13, 2026 at 3:00 PM
+   🎭 Market/Fair
+   🔗 https://nj1015.com/events-trenton/big-yellow-van-at-the-dunellen-street-fair-2/13-september-2026-downtown-dunellen/
+   ✏️  A Market/Fair event at NJ 101.5 Event in Dunellen on Sun, Sep 13, 2026 at 3:00 PM — don't miss it!
+   Source: NJ 101.5
+
 📅 Corey Feldman and Kerri Green Goonies Movie Screening
    📍 Prudential Hall, Newark
    🕐 Date TBD
@@ -1951,7 +1943,7 @@ Edtion 01: The Founder
    ✏️  An event at Chesterfield Indoor Recreation in Chesterfield — don't miss it!
    Source: Patch
 
-▶ CENTRAL NJ (197 events)
+▶ CENTRAL NJ (207 events)
 ────────────────────────────────────────
 
 📅 Henry Inman-Crochet Club
@@ -2026,6 +2018,22 @@ Edtion 01: The Founder
    ✏️  An event at Eddie V's in Princeton on Thu, Mar 19, 2026 at 8:00 PM — don't miss it!
    Source: Meetup
 
+📅 +Erba: A Forest in the City
+   📍 21 Bridge Avenue, Red Bank
+   🕐 Thu, Mar 19, 2026 at 12:00 AM
+   🎭 Other
+   🔗 https://visitnj.org/nj-events/erba-forest-city
+   ✏️  An event at 21 Bridge Avenue in Red Bank on Thu, Mar 19, 2026 at 12:00 AM — don't miss it!
+   Source: VisitNJ
+
+📅 Spirit of '76: The Bicentennial
+   📍 205 West State Street, Trenton
+   🕐 Thu, Mar 19, 2026 at 12:00 AM
+   🎭 Other
+   🔗 https://visitnj.org/nj-events/spirit-76-bicentennial
+   ✏️  An event at 205 West State Street in Trenton on Thu, Mar 19, 2026 at 12:00 AM — don't miss it!
+   Source: VisitNJ
+
 📅 FREE Kids Club Event - Hopping into Spring
    📍 Woodbridge Township
    🕐 Fri, Mar 20, 2026 at 10:00 PM
@@ -2081,6 +2089,30 @@ Edtion 01: The Founder
    🔗 https://patch.com/new-jersey/brick/calendar/event/20260320/6fde051a-5567-45f6-9b59-2e635012c903/luck-of-the-irish-bunco-night
    ✏️  An event at Town Square at the Jersey Shore - Adult Day Care in Brick Township on Fri, Mar 20, 2026 at 10:00 PM — don't miss it!
    Source: Patch
+
+📅 Highland Park Farmers Market
+   📍 212 Raritan Avenue, Highland Park
+   🕐 Fri, Mar 20, 2026 at 12:00 AM
+   🎭 Market/Fair
+   🔗 https://visitnj.org/nj-events/highland-park-farmers-market
+   ✏️  A Market/Fair event at 212 Raritan Avenue in Highland Park on Fri, Mar 20, 2026 at 12:00 AM — don't miss it!
+   Source: VisitNJ
+
+📅 Max Weinberg’s Jukebox
+   📍 46 Washington Ave, Carteret
+   🕐 Fri, Mar 20, 2026 at 12:00 AM
+   🎭 Other
+   🔗 https://visitnj.org/nj-events/max-weinbergs-jukebox
+   ✏️  An event at 46 Washington Ave in Carteret on Fri, Mar 20, 2026 at 12:00 AM — don't miss it!
+   Source: VisitNJ
+
+📅 Diana Krall
+   📍 15 Livingston Ave, New Brunswick
+   🕐 Fri, Mar 20, 2026 at 12:00 AM
+   🎭 Other
+   🔗 https://visitnj.org/nj-events/diana-krall
+   ✏️  An event at 15 Livingston Ave in New Brunswick on Fri, Mar 20, 2026 at 12:00 AM — don't miss it!
+   Source: VisitNJ
 
 📅 Outside
    📍 Trappy hour, New Brunswick
@@ -2482,6 +2514,14 @@ Edtion 01: The Founder
    ✏️  An event at Asbury Park Public Library, 500 1st Ave., Asbury Park, NJ 07712 in Freehold on Tue, Mar 24, 2026 at 7:00 PM — don't miss it!
    Source: Patch
 
+📅 Tasting Tuesday: Wines of Spain & Flying Pig Bites
+   📍 The Flying Pig Market, Asbury Park
+   🕐 Tue, Mar 24, 2026 at 10:00 PM
+   🎭 Food & Drink
+   🔗 https://patch.com/new-jersey/asbury-park/calendar/event/20260324/14039f2d-036a-43fe-9a67-84c24b00671b/tasting-tuesday-wines-of-spain-flying-pig-bites
+   ✏️  A Food & Drink event at The Flying Pig Market in Asbury Park on Tue, Mar 24, 2026 at 10:00 PM — don't miss it!
+   Source: Patch
+
 📅 Hartshorne Woods Park -  11:15  - Rocky Point parking lot
    📍 Hartshorne Woods Park, Rocky Point entrance, Highlands
    🕐 Tue, Mar 24, 2026 at 3:15 PM
@@ -2777,6 +2817,14 @@ Edtion 01: The Founder
    🔗 https://www.meetup.com/central-nj-data-science-meetup/events/313621471/
    ✏️  An event at East Brunswick Library in East Brunswick on Sat, Mar 28, 2026 at 6:30 PM — don't miss it!
    Source: Meetup
+
+📅 Big Joe Henry at the Belmar St. Patrick’s Day Parade
+   📍 NJ 101.5 Event, Belmar
+   🕐 Sat, Mar 28, 2026 at 3:00 PM
+   🎭 Other
+   🔗 https://nj1015.com/events-trenton/big-joe-henry-at-the-belmar-st-patricks-day-parade/28-march-2026-main-street-belmar/
+   ✏️  An event at NJ 101.5 Event in Belmar on Sat, Mar 28, 2026 at 3:00 PM — don't miss it!
+   Source: NJ 101.5
 
 📅 March Madness Bar Takeover
    📍 Finnigan’s Lanes, Lakewood
@@ -3293,6 +3341,14 @@ https://maps.app.goo.gl/tB4bgi4C6Jm4yeN78
    ✏️  An event at Algonquin Arts Theatre in Manasquan on Sun, Apr 26, 2026 at 12:00 AM — don't miss it!
    Source: Patch
 
+📅 Mike Brant at the Red Bank Street Fair
+   📍 NJ 101.5 Event, Red Bank
+   🕐 Sun, Apr 26, 2026 at 3:00 PM
+   🎭 Market/Fair
+   🔗 https://nj1015.com/events-trenton/mike-brant-at-the-red-bank-street-fair/26-april-2026-downtown-red-bank-2/
+   ✏️  A Market/Fair event at NJ 101.5 Event in Red Bank on Sun, Apr 26, 2026 at 3:00 PM — don't miss it!
+   Source: NJ 101.5
+
 📅 Oyster Breeding Program at the Rutgers Cape Shore Laboratory
    📍 Warner Student Life Center, Middletown Township
    🕐 Mon, Apr 27, 2026 at 10:30 PM
@@ -3325,6 +3381,14 @@ https://maps.app.goo.gl/tB4bgi4C6Jm4yeN78
    ✏️  A Networking event at Cheesequake State Park in Matawan on Sat, May 2, 2026 at 1:30 PM — don't miss it!
    Source: Meetup
 
+📅 Big Yellow Van at the Highland Park Street Fair
+   📍 NJ 101.5 Event, Highland Park
+   🕐 Sun, May 3, 2026 at 4:00 PM
+   🎭 Market/Fair
+   🔗 https://nj1015.com/events-trenton/big-yellow-van-at-the-highland-park-street-fair/03-may-2026-downtown-highland-park/
+   ✏️  A Market/Fair event at NJ 101.5 Event in Highland Park on Sun, May 3, 2026 at 4:00 PM — don't miss it!
+   Source: NJ 101.5
+
 📅 Champions For Family Justice Awards Breakfast
    📍 Embassy Suites, Berkeley Heights
    🕐 Fri, May 8, 2026 at 12:30 PM
@@ -3333,21 +3397,21 @@ https://maps.app.goo.gl/tB4bgi4C6Jm4yeN78
    ✏️  A Family event at Embassy Suites in Berkeley Heights on Fri, May 8, 2026 at 12:30 PM — don't miss it!
    Source: Patch
 
-📅 Laugh Lab @Brookdale - May 7 & 8
-   📍 Brookdale Performing Arts Center, Middletown Township
-   🕐 Fri, May 8, 2026 at 11:00 PM
-   🎭 Other
-   🔗 https://patch.com/new-jersey/middletown-nj/calendar/event/20260508/f68e92a2-162a-4254-af68-81e68041f3f7/laugh-lab-brookdale-may-7-8
-   ✏️  An event at Brookdale Performing Arts Center in Middletown Township on Fri, May 8, 2026 at 11:00 PM — don't miss it!
-   Source: Patch
+📅 Big Yellow Van at the Woodbridge Street Fair
+   📍 NJ 101.5 Event, Woodbridge
+   🕐 Sat, May 16, 2026 at 3:00 PM
+   🎭 Market/Fair
+   🔗 https://nj1015.com/events-trenton/big-yellow-van-at-the-woodbridge-street-fair/16-may-2026-downtown-woodbridge/
+   ✏️  A Market/Fair event at NJ 101.5 Event in Woodbridge on Sat, May 16, 2026 at 3:00 PM — don't miss it!
+   Source: NJ 101.5
 
-📅 PIPPIN....  May 8 - May 17, 2026
-   📍 Algonquin Arts Theatre, Manasquan
-   🕐 Sat, May 9, 2026 at 12:00 AM
+📅 Big Joe Henry Grilling Demonstration at Eatontown TV
+   📍 NJ 101.5 Event, Eatontown
+   🕐 Sat, May 30, 2026 at 8:00 PM
    🎭 Other
-   🔗 https://patch.com/new-jersey/manasquan/calendar/event/20260508/105e509d-523f-47dc-9d1d-25d49a831d5c/pippin-may-8-may-17-2026
-   ✏️  An event at Algonquin Arts Theatre in Manasquan on Sat, May 9, 2026 at 12:00 AM — don't miss it!
-   Source: Patch
+   🔗 https://nj1015.com/events-trenton/big-joe-henry-grilling-demonstration-at-eatontown-tv/30-may-2026-eatontown-tv/
+   ✏️  An event at NJ 101.5 Event in Eatontown on Sat, May 30, 2026 at 8:00 PM — don't miss it!
+   Source: NJ 101.5
 
 📅 Scout Sleepover Night @ Trenton Thunder
    📍 Trenton Thunder Baseball, Trenton
@@ -3356,6 +3420,14 @@ https://maps.app.goo.gl/tB4bgi4C6Jm4yeN78
    🔗 https://patch.com/new-jersey/trenton-nj/calendar/event/20260612/c4e2c3e4-1853-4f9e-b6c9-47da3c7bd6ee/scout-sleepover-night-trenton-thunder
    ✏️  An event at Trenton Thunder Baseball in Trenton on Fri, Jun 12, 2026 at 11:00 PM — don't miss it!
    Source: Patch
+
+📅 Mike Brant at the Red Bank Street Fair
+   📍 NJ 101.5 Event, Red Bank
+   🕐 Sun, Aug 30, 2026 at 3:00 PM
+   🎭 Market/Fair
+   🔗 https://nj1015.com/events-trenton/mike-brant-at-the-red-bank-street-fair-2/30-august-2026-downtown-red-bank-2/
+   ✏️  A Market/Fair event at NJ 101.5 Event in Red Bank on Sun, Aug 30, 2026 at 3:00 PM — don't miss it!
+   Source: NJ 101.5
 
 📅 Choices Matter: A Critical Life Issues Conference
    📍 St. John Neumann Pastoral Center, Piscataway
@@ -3533,7 +3605,7 @@ https://maps.app.goo.gl/tB4bgi4C6Jm4yeN78
    ✏️  An event at Trenton City Museum/ Ellarslie Museum in Trenton — don't miss it!
    Source: Patch
 
-▶ SOUTH NJ (58 events)
+▶ SOUTH NJ (64 events)
 ────────────────────────────────────────
 
 📅 Tour of Peachfield Farmhouse and the Old Schoolhouse
@@ -3560,6 +3632,38 @@ https://maps.app.goo.gl/tB4bgi4C6Jm4yeN78
    ✏️  A Food & Drink event at Main Street Medford in Medford on Thu, Mar 19, 2026 at 9:00 PM — don't miss it!
    Source: Meetup
 
+📅 Carroll Gallery Exhibit: “Black...
+   📍 1048 Washington St., Cape May
+   🕐 Thu, Mar 19, 2026 at 12:00 AM
+   🎭 Arts & Culture
+   🔗 https://visitnj.org/nj-events/carroll-gallery-exhibit-black-legacy-historic-cape-may-unexpected-history
+   ✏️  An Arts & Culture event at 1048 Washington St. in Cape May on Thu, Mar 19, 2026 at 12:00 AM — don't miss it!
+   Source: VisitNJ
+
+📅 Emlen Physick Estate Guided Tour
+   📍 1048 Washington St., Cape May
+   🕐 Thu, Mar 19, 2026 at 12:00 AM
+   🎭 Other
+   🔗 https://visitnj.org/nj-events/emlen-physick-estate-guided-tour
+   ✏️  An event at 1048 Washington St. in Cape May on Thu, Mar 19, 2026 at 12:00 AM — don't miss it!
+   Source: VisitNJ
+
+📅 The Phil Collins Experience
+   📍 126 N High St, Millville
+   🕐 Thu, Mar 19, 2026 at 12:00 AM
+   🎭 Other
+   🔗 https://visitnj.org/nj-events/phil-collins-experience-1
+   ✏️  An event at 126 N High St in Millville on Thu, Mar 19, 2026 at 12:00 AM — don't miss it!
+   Source: VisitNJ
+
+📅 Sharrott Live Music Series - Week...
+   📍 370 S Egg Harbor Rd, Hammonton
+   🕐 Thu, Mar 19, 2026 at 12:00 AM
+   🎭 Music
+   🔗 https://visitnj.org/nj-events/sharrott-live-music-series-week-0316
+   ✏️  A Music event at 370 S Egg Harbor Rd in Hammonton on Thu, Mar 19, 2026 at 12:00 AM — don't miss it!
+   Source: VisitNJ
+
 📅 World Storytelling Day: Romance Writers Workshop Panel
    📍 Romantasy Bookstore, LUMBERTON
    🕐 Fri, Mar 20, 2026 at 10:00 PM
@@ -3567,6 +3671,14 @@ https://maps.app.goo.gl/tB4bgi4C6Jm4yeN78
    🔗 https://www.meetup.com/romantasy-bookstore/events/313343220/
    ✏️  An event at Romantasy Bookstore in LUMBERTON on Fri, Mar 20, 2026 at 10:00 PM — don't miss it!
    Source: Meetup
+
+📅 Lamplighter Christmas Walking Tours
+   📍 Washington and Ocean Streets, Cape May
+   🕐 Fri, Mar 20, 2026 at 12:00 AM
+   🎭 Holiday/Seasonal
+   🔗 https://visitnj.org/nj-events/lamplighter-christmas-walking-tours
+   ✏️  A Holiday/Seasonal event at Washington and Ocean Streets in Cape May on Fri, Mar 20, 2026 at 12:00 AM — don't miss it!
+   Source: VisitNJ
 
 📅 FREE GUEST LIST - DJ VITO G at The Pool After Dark
    📍 The Pool After Dark, Atlantic City
@@ -3606,6 +3718,14 @@ https://maps.app.goo.gl/tB4bgi4C6Jm4yeN78
    🎭 Nightlife
    🔗 https://www.meetup.com/njveg-meetup-group/events/313735994/
    ✏️  A Nightlife event at The Supreme Sweets Dessert Shop in Willingboro on Sat, Mar 21, 2026 at 2:30 PM — don't miss it!
+   Source: Meetup
+
+📅 Community Fitness
+   📍 CrossFit Medford, Medford
+   🕐 Sat, Mar 21, 2026 at 2:30 PM
+   🎭 Sports & Fitness
+   🔗 https://www.meetup.com/sober-and-active-new-jersey/events/313588416/
+   ✏️  A Sports & Fitness event at CrossFit Medford in Medford on Sat, Mar 21, 2026 at 2:30 PM — don't miss it!
    Source: Meetup
 
 📅 FRIENDS & FAMILY
@@ -3712,14 +3832,6 @@ https://maps.app.goo.gl/tB4bgi4C6Jm4yeN78
    🔗 https://posh.vip/e/afrocaribbean-night-presents-island-vs-africa-3
    ✏️  An event at The Royce in Atlantic City on Sat, Mar 28, 2026 at 2:00 AM — don't miss it!
    Source: Posh
-
-📅 Community Fitness
-   📍 CrossFit Medford, Medford
-   🕐 Sat, Mar 28, 2026 at 2:30 PM
-   🎭 Sports & Fitness
-   🔗 https://www.meetup.com/sober-and-active-new-jersey/events/313695603/
-   ✏️  A Sports & Fitness event at CrossFit Medford in Medford on Sat, Mar 28, 2026 at 2:30 PM — don't miss it!
-   Source: Meetup
 
 📅 THE OFFICIAL SILENT PARTY — ATLANTIC CITY
    📍 The Royce, Atlantic City
@@ -3921,6 +4033,14 @@ https://maps.app.goo.gl/tB4bgi4C6Jm4yeN78
    ✏️  An Arts & Culture event at Kerith’s house in Haddonfield on Sun, May 10, 2026 at 7:00 PM — don't miss it!
    Source: Meetup
 
+📅 Big Yellow Van at Shop Rite Manahawkin
+   📍 NJ 101.5 Event, Manahawkin
+   🕐 Fri, May 22, 2026 at 3:00 PM
+   🎭 Other
+   🔗 https://nj1015.com/events-trenton/big-yellow-van-at-shop-rite-manahawkin/22-may-2026-shop-rite-manahawkin/
+   ✏️  An event at NJ 101.5 Event in Manahawkin on Fri, May 22, 2026 at 3:00 PM — don't miss it!
+   Source: NJ 101.5
+
 📅 Popped: A Pop Culture Event!
    📍 Showboat Resort Atlantic City, Atlantic City
    🕐 Sat, Jul 11, 2026 at 2:30 PM
@@ -4001,7 +4121,7 @@ https://maps.app.goo.gl/tB4bgi4C6Jm4yeN78
    ✏️  A Comedy event at Atlantic City Comedy Club in Atlantic City — don't miss it!
    Source: Patch
 
-▶ UNKNOWN (26 events)
+▶ UNKNOWN (31 events)
 ────────────────────────────────────────
 
 📅 Hiking the Batona
@@ -4011,6 +4131,38 @@ https://maps.app.goo.gl/tB4bgi4C6Jm4yeN78
    🔗 https://www.meetup.com/outdoor-club-of-south-jersey-hiking/events/313756037/
    ✏️  An event at Brendan T Byrne State Forest in Woodland Township on Thu, Mar 19, 2026 at 1:30 PM — don't miss it!
    Source: Meetup
+
+📅 Guided Wine Tasting at Old York...
+   📍 80 Old York Road, Ringoes
+   🕐 Thu, Mar 19, 2026 at 12:00 AM
+   🎭 Food & Drink
+   🔗 https://visitnj.org/nj-events/guided-wine-tasting-old-york-cellars
+   ✏️  A Food & Drink event at 80 Old York Road in Ringoes on Thu, Mar 19, 2026 at 12:00 AM — don't miss it!
+   Source: VisitNJ
+
+📅 Wine & Girl Scout Cookie Pairing at...
+   📍 80 Old York Road, Ringoes
+   🕐 Thu, Mar 19, 2026 at 12:00 AM
+   🎭 Food & Drink
+   🔗 https://visitnj.org/nj-events/wine-girl-scout-cookie-pairing-old-york-cellars
+   ✏️  A Food & Drink event at 80 Old York Road in Ringoes on Thu, Mar 19, 2026 at 12:00 AM — don't miss it!
+   Source: VisitNJ
+
+📅 Wine & Trivia Thursdays at Old York...
+   📍 80 Old York Road, Ringoes
+   🕐 Thu, Mar 19, 2026 at 12:00 AM
+   🎭 Food & Drink
+   🔗 https://visitnj.org/nj-events/wine-trivia-thursdays-old-york-cellars
+   ✏️  A Food & Drink event at 80 Old York Road in Ringoes on Thu, Mar 19, 2026 at 12:00 AM — don't miss it!
+   Source: VisitNJ
+
+📅 Winter Wonderland Experiences at...
+   📍 80 Old York Road, Ringoes
+   🕐 Thu, Mar 19, 2026 at 12:00 AM
+   🎭 Other
+   🔗 https://visitnj.org/nj-events/winter-wonderland-experiences-old-york-cellars
+   ✏️  An event at 80 Old York Road in Ringoes on Thu, Mar 19, 2026 at 12:00 AM — don't miss it!
+   Source: VisitNJ
 
 📅 Franklin Parker Red Trail
    📍 Franklin-Parker Preserve, Chatsworth
@@ -4211,4 +4363,12 @@ https://maps.app.goo.gl/tB4bgi4C6Jm4yeN78
    🔗 https://www.meetup.com/ishayoganj/events/313722179/
    ✏️  A Sports & Fitness event at Tagore Hall (near Ananda Mandir) in Somerset on Thu, Apr 30, 2026 at 10:00 PM — don't miss it!
    Source: Meetup
+
+📅 Big Joe Henry LIVE at the Monmouth Park Car Show
+   📍 NJ 101.5 Event, NJ
+   🕐 Sun, Jun 28, 2026 at 2:00 PM
+   🎭 Performing Arts
+   🔗 https://nj1015.com/events-trenton/big-joe-henry-live-at-the-monmouth-park-car-show/28-june-2026-monmouth-park-racetrack/
+   ✏️  A Performing Arts event at NJ 101.5 Event in NJ on Sun, Jun 28, 2026 at 2:00 PM — don't miss it!
+   Source: NJ 101.5
 

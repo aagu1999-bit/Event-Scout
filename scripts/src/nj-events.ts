@@ -1,5 +1,5 @@
 /**
- * NJ Event Finder — Eventbrite + Posh + Patch + Meetup
+ * NJ Event Finder — Eventbrite + Posh + Patch + Meetup + NJ 101.5 + VisitNJ
  *
  * Searches for upcoming events in New Jersey and outputs a CSV file
  * with all the details you need for your newsletter.
@@ -15,21 +15,27 @@
  *   pnpm --filter @workspace/scripts run view-archive
  *
  * SOURCES:
- *   Posh     — tRPC API, no auth needed. ~150 events per run.
+ *   Posh      — tRPC API, no auth needed. ~150 events per run.
  *   Eventbrite — Cookie-injected browser session (set EVENTBRITE_COOKIE secret).
  *               Cloudflare IP-binding means cookie injection yields 0 results from
  *               cloud servers. Documented here; use TicketMaster as future replacement.
  *   Patch.com — Next.js __NEXT_DATA__ JSON scraped from 20 NJ town calendar pages.
  *               No browser needed. Covers community, local, and grassroots events.
- *   Meetup   — Public GraphQL API (gql2 endpoint, no auth). Queries 15 NJ-relevant
+ *   Meetup    — Public GraphQL API (gql2 endpoint, no auth). Queries 15 NJ-relevant
  *               keywords and filters by venue.state === "NJ". 100-200 events per run.
+ *   NJ 101.5  — NJ's #1 radio station publishes upcoming community event appearances
+ *               at nj1015.com/events/. Event data extracted from embedded JS object.
+ *               Accessible from cloud IPs without bot protection. ~9 events per run.
+ *   VisitNJ   — NJ Division of Travel & Tourism official events directory.
+ *               Drupal 9 site protected by Incapsula/Imperva. Puppeteer with a
+ *               persistent userDataDir bypasses the JS challenge. Views AJAX POST
+ *               fetches the rendered listing from within the authenticated session.
+ *               ~18 events per run.
  *
- * SOURCES INVESTIGATED BUT BLOCKED:
- *   NJ.com   — DataDome CAPTCHA on all HTTP requests. No public API.
- *   VisitNJ  — Imperva/Incapsula on both HTML and API endpoints.
- *   Eventbrite mobile API — Returns 405 on all GET endpoints; mobile app uses
- *               OAuth tokens obtained during login flow (not extractable without
- *               app reverse-engineering). Same Cloudflare wall as the web.
+ * SOURCE INVESTIGATED AND REPLACED:
+ *   NJ.com    — DataDome enterprise bot-protection blocks all request types
+ *               (HTTP, stealth Puppeteer, proxied) from cloud IPs. No public API
+ *               or RSS feed exists. Replaced by NJ 101.5.
  */
 
 import { writeFileSync, mkdirSync, existsSync } from "fs";
@@ -1059,157 +1065,79 @@ function generateCSV(events: NJEvent[]): string {
 }
 
 // ─────────────────────────────────────────────────────────────
-// SHARED HTML HELPERS
+// NJ 101.5 FETCHER  (replaces blocked NJ.com)
 // ─────────────────────────────────────────────────────────────
-
-/** Detect bot-protection responses from body content */
-function isBotBlocked(status: number, body: string): { blocked: boolean; reason: string } {
-  if (status === 403 || status === 429) return { blocked: true, reason: `HTTP ${status}` };
-  if (body.includes("datadome") || body.includes("captcha-delivery.com"))
-    return { blocked: true, reason: "DataDome CAPTCHA" };
-  if (body.includes("Incapsula") || body.includes("incident ID") || body.includes("_Incapsula_Resource"))
-    return { blocked: true, reason: "Incapsula/Imperva" };
-  if (body.includes("Pardon Our Interruption") || body.includes("Enable JavaScript and cookies"))
-    return { blocked: true, reason: "CAPTCHA challenge" };
-  return { blocked: false, reason: "" };
-}
+//
+// NJ.com (Advance Local) is blocked by DataDome enterprise bot-protection
+// on all request types — HTTP, headless browser, proxied — from cloud IPs.
+// No public RSS or JSON events feed exists.
+//
+// NJ 101.5 (nj1015.com) is the #1 NJ-focused radio station and publishes
+// upcoming community event appearances on its /events/ page.  Event data is
+// embedded in a window.TSM JavaScript object inside the page HTML.  The page
+// is accessible from cloud IPs without bot protection.
 
 /**
- * Extract Event JSON-LD objects from any HTML page.
- * Many news/event sites embed structured data that survives even when
- * rendered HTML is gated.  We extract @type==="Event" items.
+ * Parse NJ 101.5 event data from the embedded window.TSM JavaScript object.
+ * Each event entry looks like:
+ *   "postid":"NNN","startDate":"ISO","endDate":"ISO","data":{"mainData":{..."title":"TITLE","url":"URL"...
  */
-function extractJsonLdEvents(html: string): Array<Record<string, unknown>> {
-  const events: Array<Record<string, unknown>> = [];
-  const matches = html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
-  for (const m of matches) {
-    try {
-      const parsed = JSON.parse(m[1].trim());
-      const items = Array.isArray(parsed) ? parsed : parsed["@graph"] ?? [parsed];
-      for (const item of items) {
-        if (item?.["@type"] === "Event" || item?.["@type"] === "SocialEvent") {
-          events.push(item as Record<string, unknown>);
-        }
-      }
-    } catch {
-      // malformed JSON — skip
-    }
-  }
-  return events;
-}
-
-/** Pull __NEXT_DATA__ JSON from a Next.js page */
-function extractNextData(html: string): Record<string, unknown> | null {
-  const m = html.match(/<script[^>]+id=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
-  if (!m) return null;
-  try {
-    return JSON.parse(m[1].trim()) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-}
-
-// ─────────────────────────────────────────────────────────────
-// NJ.COM FETCHER
-// ─────────────────────────────────────────────────────────────
-//
-// NJ.com (Advance Local network) lists community events at /events/.
-// The page embeds JSON-LD Event schema objects when accessible.
-//
-// We also parse event cards via HTML regex as a secondary strategy.
-//
-// Anti-bot status as of 2026-03:
-//   HTTP GET /events/ → DataDome returns HTTP 403 from cloud IPs.
-//   The fetcher probes the endpoint every run; if DataDome ever
-//   lets a request through, the JSON-LD + card parsers will extract
-//   events automatically.
-
-const NJCOM_EVENT_URL = "https://www.nj.com/events/";
-const NJCOM_UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-  "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
-
-/** Parse a single JSON-LD Event object into our NJEvent format */
-function parseJsonLdEvent(ev: Record<string, unknown>, source: "NJ.com"): NJEvent | null {
-  const name = (ev["name"] as string)?.trim();
-  if (!name) return null;
-
-  const url = (ev["url"] as string) ?? "";
-
-  // Location
-  const loc = ev["location"] as Record<string, unknown> | undefined;
-  const addr = (loc?.["address"] as Record<string, unknown>) ?? {};
-  const city = ((addr["addressLocality"] as string) ?? "").replace(/,?\s*(NJ|New Jersey)\s*/i, "").trim();
-  const stateStr = (addr["addressRegion"] as string) ?? "";
-  if (stateStr && stateStr.toUpperCase() !== "NJ") return null; // skip non-NJ
-
-  const venueName = ((loc?.["name"] as string) ?? "").trim();
-
-  // Date/time
-  const startRaw = (ev["startDate"] as string) ?? "";
-  const { date, time } = parseDate(startRaw);
-
-  // Type
-  const typeStr = (ev["@type"] as string | string[]) ?? "";
-  const typeArr = Array.isArray(typeStr) ? typeStr : [typeStr];
-  const eventType = classifyEventType(name + " " + typeArr.join(" "));
-
-  const region = getNJRegion(city);
-  const cityDisplay = city || "NJ";
-
-  const base: Omit<NJEvent, "newsletterLine"> = {
-    source,
-    name,
-    city: cityDisplay,
-    venue: venueName,
-    region,
-    date,
-    time,
-    eventType,
-    link: url,
-  };
-
-  return { ...base, newsletterLine: generateNewsletterLine(base) };
-}
-
-/** Fallback: parse Advance Local event cards from raw HTML using regex */
-function parseNJComEventCards(html: string): NJEvent[] {
+function parseNJ1015Html(html: string): NJEvent[] {
   const events: NJEvent[] = [];
-  // Advance Local event cards expose data-event-* attributes on article elements
-  const cardRe = /<article[^>]+class="[^"]*(?:event|promo)[^"]*"[^>]*>([\s\S]*?)<\/article>/gi;
-  const cards = [...html.matchAll(cardRe)];
+  const seen = new Set<string>();
 
-  for (const card of cards) {
-    const inner = card[1];
-    // Title
-    const titleM = inner.match(/<h[23][^>]*>([^<]+)<\/h[23]>/i);
-    if (!titleM) continue;
-    const name = titleM[1].trim();
+  // Sorted longest-first so multi-word city names match before single-word ones
+  const allNJCities = [...NORTH_NJ, ...CENTRAL_NJ, ...SOUTH_NJ].sort(
+    (a, b) => b.length - a.length
+  );
 
-    // Link
-    const linkM = inner.match(/href="([^"]+)"/);
-    const link = linkM ? (linkM[1].startsWith("http") ? linkM[1] : `https://www.nj.com${linkM[1]}`) : "";
+  const pattern =
+    /"postid":"(\d+)","startDate":"([^"]+)","endDate":"[^"]+","data":\{"mainData":\{[^{}]*?"title":"([^"]+)","allDayEvent":"[^"]*","url":"([^"]+)"/g;
 
-    // Date  (<time datetime="...">)
-    const timeM = inner.match(/<time[^>]+datetime="([^"]+)"/i);
-    const { date, time } = parseDate(timeM?.[1] ?? "");
+  for (const match of html.matchAll(pattern)) {
+    const postid = match[1];
+    const startDate = match[2];
+    const rawTitle = match[3];
+    const rawUrl = match[4];
 
-    // Location — Advance Local uses a <span class="event-location"> pattern
-    const locM = inner.match(/class="[^"]*(?:location|venue)[^"]*"[^>]*>([^<]*)</i);
-    const rawCity = locM ? locM[1].replace(/,?\s*(NJ|New Jersey)\s*/i, "").trim() : "";
+    if (seen.has(postid)) continue;
+    seen.add(postid);
 
-    if (!rawCity && !link) continue;
+    const title = rawTitle
+      .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)))
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .trim();
+
+    if (!title) continue;
+
+    const url = rawUrl.startsWith("//") ? `https:${rawUrl}` : rawUrl;
+    const { date, time } = parseDate(startDate);
+
+    // Attempt to detect an NJ city name embedded in the event title
+    let city = "NJ";
+    const titleLower = title.toLowerCase();
+    for (const njCity of allNJCities) {
+      if (titleLower.includes(njCity)) {
+        city = njCity
+          .split(" ")
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+          .join(" ");
+        break;
+      }
+    }
 
     const base: Omit<NJEvent, "newsletterLine"> = {
-      source: "NJ.com",
-      name,
-      city: rawCity || "NJ",
-      venue: "",
-      region: getNJRegion(rawCity),
+      source: "NJ 101.5",
+      name: title,
+      city,
+      venue: "NJ 101.5 Event",
+      region: getNJRegion(city),
       date,
       time,
-      eventType: classifyEventType(name),
-      link,
+      eventType: classifyEventType(title),
+      link: url,
     };
 
     events.push({ ...base, newsletterLine: generateNewsletterLine(base) });
@@ -1219,64 +1147,35 @@ function parseNJComEventCards(html: string): NJEvent[] {
 }
 
 async function fetchNJComEvents(): Promise<NJEvent[]> {
-  console.log("📰 Checking NJ.com events...");
-
-  let status = 0;
-  let html = "";
+  // NJ.com is permanently blocked by DataDome from cloud IPs.
+  // This fetcher targets NJ 101.5 (nj1015.com) — accessible from cloud IPs,
+  // covers real NJ community event appearances by radio hosts.
+  console.log("📻  Fetching NJ 101.5 (nj1015.com) community events...");
 
   try {
-    const res = await fetch(NJCOM_EVENT_URL, {
+    const res = await fetch("https://nj1015.com/events/", {
       headers: {
-        "User-Agent": NJCOM_UA,
-        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
-        "Accept-Encoding": "gzip, deflate, br",
-        Referer: "https://www.google.com/",
-        "Cache-Control": "no-cache",
       },
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(20_000),
     });
-    status = res.status;
-    html = await res.text();
+
+    if (!res.ok) {
+      console.log(`   ⛔ NJ 101.5: HTTP ${res.status}`);
+      return [];
+    }
+
+    const html = await res.text();
+    const events = parseNJ1015Html(html);
+    console.log(`   ✅ NJ 101.5: collected ${events.length} NJ events`);
+    return events;
   } catch (err) {
-    console.log(`   ⛔ Network error: ${(err as Error).message}`);
-    console.log("   ✅ NJ.com: 0 events (connection failed)");
+    console.log(`   ⛔ NJ 101.5: ${(err as Error).message}`);
     return [];
   }
-
-  const { blocked, reason } = isBotBlocked(status, html);
-  if (blocked) {
-    console.log(`   ⛔ Blocked by DataDome (${reason}). Events not accessible from cloud IPs.`);
-    console.log("   ✅ NJ.com: 0 events (source blocked)");
-    return [];
-  }
-
-  // ── Page is accessible — parse events ──
-  const events: NJEvent[] = [];
-
-  // Strategy 1: JSON-LD structured data
-  const ldEvents = extractJsonLdEvents(html);
-  for (const ev of ldEvents) {
-    const parsed = parseJsonLdEvent(ev, "NJ.com");
-    if (parsed) events.push(parsed);
-  }
-
-  // Strategy 2: HTML event-card regex (fallback if JSON-LD is absent)
-  if (events.length === 0) {
-    events.push(...parseNJComEventCards(html));
-  }
-
-  // Deduplicate by link
-  const seen = new Set<string>();
-  const unique = events.filter((e) => {
-    const k = e.link || e.name;
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-
-  console.log(`   ✅ NJ.com: collected ${unique.length} NJ events`);
-  return unique;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -1284,150 +1183,208 @@ async function fetchNJComEvents(): Promise<NJEvent[]> {
 // ─────────────────────────────────────────────────────────────
 //
 // VisitNJ.org (NJ Division of Travel & Tourism) lists state-wide events.
-// The site is a Next.js app; event data lives in __NEXT_DATA__ when
-// accessible, and in JSON-LD schema as a secondary source.
+// The site runs on Drupal 9.  Event listings are injected via a Drupal
+// Views AJAX POST to /views/ajax after the page loads — they are NOT in
+// the initial HTML response.
 //
-// Anti-bot status as of 2026-03:
-//   All HTTP + browser requests return Incapsula challenge from cloud IPs.
-//   The fetcher probes two endpoints every run; if access ever opens,
-//   the __NEXT_DATA__ and JSON-LD parsers extract events automatically.
+// Access method (2026-03):
+//   Incapsula/Imperva blocks plain HTTP requests. Puppeteer with a
+//   persistent userDataDir bypasses the Incapsula JS challenge on the
+//   first run and reuses the session cookies on subsequent runs.
+//   After the page loads, we read drupalSettings.views.ajaxViews, then
+//   POST to /views/ajax from within the page context (inheriting cookies),
+//   and parse the returned HTML command for event listings.
 
-const VISITNJ_EVENTS_URL = "https://www.visitnj.org/events";
-const VISITNJ_UA =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
-  "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+/**
+ * Parse VisitNJ.org Drupal event listing HTML (the "insert" AJAX command data).
+ * Each event uses Schema.org microdata attributes for machine-readable fields.
+ */
+function parseVisitNJHtml(html: string): NJEvent[] {
+  // Remove Drupal theme-debug HTML comments to simplify matching
+  const clean = html.replace(/<!--[\s\S]*?-->/g, "");
 
-/** Walk a Next.js pageProps tree looking for arrays that look like event objects */
-function findEventsInNextData(obj: unknown, depth = 0): Array<Record<string, unknown>> {
-  if (depth > 10 || !obj || typeof obj !== "object") return [];
-  if (Array.isArray(obj)) {
-    // Check if this array looks like an events array
-    const first = obj[0] as Record<string, unknown> | undefined;
-    if (
-      first &&
-      typeof first === "object" &&
-      (first["title"] || first["name"] || first["eventName"]) &&
-      (first["startDate"] || first["date"] || first["startTime"] || first["eventDate"])
-    ) {
-      return obj as Array<Record<string, unknown>>;
-    }
-    for (const item of obj) {
-      const found = findEventsInNextData(item, depth + 1);
-      if (found.length) return found;
-    }
-    return [];
+  // Split on each event card boundary
+  const chunks = clean.split(/<div class="listing[^"]*node-event[^"]*"/);
+  const events: NJEvent[] = [];
+
+  for (const chunk of chunks.slice(1)) {
+    // Date — <div ... itemprop="startDate" content="YYYY-MM-DD">
+    const dateM = chunk.match(/content="(\d{4}-\d{2}-\d{2})"/);
+    const rawDate = dateM ? dateM[1] : "";
+
+    // Event URL and title — href comes before itemprop="name" in VisitNJ markup
+    const titleM = chunk.match(
+      /href="(https:\/\/visitnj\.org\/nj-events\/[^"]+)"[^>]*itemprop="name"[^>]*>([^<]+)<\/a>/
+    );
+    if (!titleM) continue;
+
+    const url = titleM[1].trim();
+    const rawTitle = titleM[2].trim();
+    if (!rawTitle || !url) continue;
+
+    const title = rawTitle
+      .replace(/&amp;/g, "&")
+      .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)));
+
+    // City — <span class="city" itemprop="addressLocality"> CITY</span>
+    const cityM = chunk.match(/itemprop="addressLocality"[^>]*>\s*([^<]+)/);
+    const city = cityM ? cityM[1].trim() : "NJ";
+
+    // Street address used as venue (VisitNJ listing cards show address, not venue name)
+    const streetM = chunk.match(/itemprop="streetAddress"[^>]*>\s*([^<]+)/);
+    const street = streetM ? streetM[1].trim() : "";
+
+    const { date, time } = parseDate(rawDate);
+
+    const base: Omit<NJEvent, "newsletterLine"> = {
+      source: "VisitNJ",
+      name: title,
+      city,
+      venue: street,
+      region: getNJRegion(city),
+      date,
+      time,
+      eventType: classifyEventType(title),
+      link: url,
+    };
+
+    events.push({ ...base, newsletterLine: generateNewsletterLine(base) });
   }
-  for (const val of Object.values(obj as object)) {
-    const found = findEventsInNextData(val, depth + 1);
-    if (found.length) return found;
-  }
-  return [];
-}
 
-/** Parse a VisitNJ __NEXT_DATA__ event object into our NJEvent format */
-function parseVisitNJEvent(ev: Record<string, unknown>): NJEvent | null {
-  const name = (
-    (ev["title"] ?? ev["name"] ?? ev["eventName"] ?? ev["eventTitle"]) as string | undefined
-  )?.trim();
-  if (!name) return null;
-
-  const link =
-    ((ev["url"] ?? ev["link"] ?? ev["eventUrl"]) as string | undefined)?.trim() ?? "";
-  const fullLink = link.startsWith("http") ? link : link ? `https://www.visitnj.org${link}` : "";
-
-  const rawCity = (
-    (ev["city"] ?? ev["location"] ?? ev["venuecity"] ?? ev["venueCity"]) as string | undefined
-  )?.replace(/,?\s*(NJ|New Jersey)\s*/i, "").trim() ?? "";
-
-  const venueName = ((ev["venue"] ?? ev["venueName"] ?? ev["placeName"]) as string | undefined)?.trim() ?? "";
-
-  const startRaw = (
-    (ev["startDate"] ?? ev["date"] ?? ev["eventDate"] ?? ev["startTime"]) as string | undefined
-  ) ?? "";
-  const { date, time } = parseDate(startRaw);
-
-  const base: Omit<NJEvent, "newsletterLine"> = {
-    source: "VisitNJ",
-    name,
-    city: rawCity || "NJ",
-    venue: venueName,
-    region: getNJRegion(rawCity),
-    date,
-    time,
-    eventType: classifyEventType(name + " " + ((ev["category"] ?? ev["type"] ?? "") as string)),
-    link: fullLink,
-  };
-
-  return { ...base, newsletterLine: generateNewsletterLine(base) };
+  return events;
 }
 
 async function fetchVisitNJEvents(): Promise<NJEvent[]> {
-  console.log("🗺️  Checking VisitNJ.org events...");
+  console.log("🗺️  Fetching VisitNJ.org events via headless browser...");
 
-  let status = 0;
-  let html = "";
+  const chromiumPath =
+    process.env.PUPPETEER_EXECUTABLE_PATH ??
+    "/nix/store/qa9cnw4v5xkxyip6mb9kxqfq1z4x2dx1-chromium-138.0.7204.100/bin/chromium";
 
-  try {
-    const res = await fetch(VISITNJ_EVENTS_URL, {
-      headers: {
-        "User-Agent": VISITNJ_UA,
-        Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9",
-        Referer: "https://www.google.com/",
-        "Cache-Control": "no-cache",
-      },
-      signal: AbortSignal.timeout(15_000),
-    });
-    status = res.status;
-    html = await res.text();
-  } catch (err) {
-    console.log(`   ⛔ Network error: ${(err as Error).message}`);
-    console.log("   ✅ VisitNJ.org: 0 events (connection failed)");
-    return [];
-  }
+  const userDataDir = "/tmp/vnj-browser-data";
+  mkdirSync(userDataDir, { recursive: true });
 
-  const { blocked, reason } = isBotBlocked(status, html);
-  if (blocked) {
-    console.log(`   ⛔ Blocked by Incapsula/Imperva (${reason}). Events not accessible from cloud IPs.`);
-    console.log("   ✅ VisitNJ.org: 0 events (source blocked)");
-    return [];
-  }
-
-  // ── Page is accessible — parse events ──
-  const events: NJEvent[] = [];
-
-  // Strategy 1: __NEXT_DATA__ JSON (primary for Next.js apps)
-  const nextData = extractNextData(html);
-  if (nextData) {
-    const rawEvents = findEventsInNextData(nextData);
-    for (const ev of rawEvents) {
-      const parsed = parseVisitNJEvent(ev);
-      if (parsed) events.push(parsed);
-    }
-  }
-
-  // Strategy 2: JSON-LD structured data (schema.org/Event)
-  if (events.length === 0) {
-    const ldEvents = extractJsonLdEvents(html);
-    for (const ev of ldEvents) {
-      const parsed = parseJsonLdEvent(ev, "NJ.com");
-      if (parsed) {
-        events.push({ ...parsed, source: "VisitNJ" });
-      }
-    }
-  }
-
-  // Deduplicate by link
-  const seen = new Set<string>();
-  const unique = events.filter((e) => {
-    const k = e.link || e.name;
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
+  const browser = await puppeteer.launch({
+    executablePath: chromiumPath,
+    headless: true,
+    defaultViewport: { width: 1366, height: 768 },
+    args: [
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--disable-dev-shm-usage",
+      "--disable-blink-features=AutomationControlled",
+      "--window-size=1366,768",
+      `--user-data-dir=${userDataDir}`,
+    ],
   });
 
-  console.log(`   ✅ VisitNJ.org: collected ${unique.length} NJ events`);
-  return unique;
+  try {
+    const page = await browser.newPage();
+    await page.setUserAgent(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    );
+    await page.evaluateOnNewDocument(() => {
+      Object.defineProperty(navigator, "webdriver", { get: () => undefined });
+    });
+
+    // Navigate to the VisitNJ events page (/events redirects to /nj/events)
+    try {
+      await page.goto("https://visitnj.org/nj/events", {
+        waitUntil: "networkidle2",
+        timeout: 30_000,
+      });
+    } catch {
+      // Timeout after networkidle2 is acceptable — page content is already loaded
+    }
+    await delay(5_000);
+
+    // Extract Drupal Views AJAX configuration from the page's window.drupalSettings
+    type DrupalViewsEntry = {
+      view_name: string;
+      view_display_id: string;
+      view_args: string;
+      view_path: string;
+      view_dom_id: string;
+      pager_element: number;
+    };
+    const viewsConfig = await page.evaluate(() => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const ds = (window as any).drupalSettings as
+        | { views?: { ajaxViews?: Record<string, Record<string, unknown>> } }
+        | undefined;
+      return ds?.views?.ajaxViews ?? null;
+    }) as Record<string, DrupalViewsEntry> | null;
+
+    if (!viewsConfig || Object.keys(viewsConfig).length === 0) {
+      console.log("   ⛔ VisitNJ.org: Incapsula/Imperva still active — drupalSettings not found.");
+      return [];
+    }
+
+    const vp = viewsConfig[Object.keys(viewsConfig)[0]];
+
+    // POST to /views/ajax from within the authenticated page context so session
+    // cookies are automatically included in the request.
+    const ajaxResult = await page.evaluate(async (params: DrupalViewsEntry) => {
+      const body = new URLSearchParams({
+        view_name: params.view_name,
+        view_display_id: params.view_display_id,
+        view_args: params.view_args,
+        view_path: params.view_path,
+        view_dom_id: params.view_dom_id,
+        pager_element: String(params.pager_element),
+      });
+      try {
+        const res = await fetch("https://visitnj.org/views/ajax", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+            "X-Requested-With": "XMLHttpRequest",
+            Accept: "application/json, text/javascript, */*; q=0.01",
+          },
+          body: body.toString(),
+        });
+        return { ok: res.ok, status: res.status, text: await res.text() };
+      } catch (e) {
+        return { ok: false, status: 0, text: String(e) };
+      }
+    }, vp);
+
+    if (!ajaxResult.ok) {
+      console.log(`   ⛔ VisitNJ.org: Views AJAX returned HTTP ${ajaxResult.status}`);
+      return [];
+    }
+
+    // Parse the Drupal AJAX command stream; look for the "insert" command
+    // that contains the rendered event listing HTML.
+    let eventHtml = "";
+    try {
+      const commands = JSON.parse(ajaxResult.text) as Array<{
+        command: string;
+        data?: string;
+      }>;
+      const insertCmd = commands.find(
+        (c) => c.command === "insert" && c.data?.includes("node-event")
+      );
+      if (insertCmd?.data) eventHtml = insertCmd.data;
+    } catch {
+      console.log("   ⛔ VisitNJ.org: Failed to parse AJAX JSON response");
+      return [];
+    }
+
+    if (!eventHtml) {
+      console.log("   ⛔ VisitNJ.org: No event HTML found in AJAX response");
+      return [];
+    }
+
+    const events = parseVisitNJHtml(eventHtml);
+    console.log(`   ✅ VisitNJ.org: collected ${events.length} NJ events`);
+    return events;
+  } catch (err) {
+    console.log(`   ⛔ VisitNJ.org browser error: ${(err as Error).message}`);
+    return [];
+  } finally {
+    await browser.close();
+  }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -1506,8 +1463,9 @@ async function saveToArchive(events: NJEvent[]): Promise<void> {
 
 async function main() {
   console.log("=".repeat(60));
-  console.log("  NJ Event Finder — Eventbrite + Posh + Patch + Meetup");
-  console.log("  + NJ.com + VisitNJ.org (probe-and-report)");
+  console.log("  NJ Event Finder");
+  console.log("  Sources: Eventbrite · Posh · Patch · Meetup");
+  console.log("           NJ 101.5 · VisitNJ.org");
   console.log("=".repeat(60) + "\n");
 
   // Browser-based scrapers (share a single Chromium instance)
