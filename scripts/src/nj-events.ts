@@ -1,5 +1,5 @@
 /**
- * NJ Event Finder — Eventbrite + Posh + Patch + Meetup + NJ 101.5 + VisitNJ
+ * NJ Event Finder — Posh + Patch + Meetup + NJ 101.5 + VisitNJ
  *
  * Searches for upcoming events in New Jersey and outputs a CSV file
  * with all the details you need for your newsletter.
@@ -16,9 +16,6 @@
  *
  * SOURCES:
  *   Posh      — tRPC API, no auth needed. ~150 events per run.
- *   Eventbrite — Cookie-injected browser session (set EVENTBRITE_COOKIE secret).
- *               Cloudflare IP-binding means cookie injection yields 0 results from
- *               cloud servers. Documented here; use TicketMaster as future replacement.
  *   Patch.com — Next.js __NEXT_DATA__ JSON scraped from 20 NJ town calendar pages.
  *               No browser needed. Covers community, local, and grassroots events.
  *   Meetup    — Public GraphQL API (gql2 endpoint, no auth). Queries 15 NJ-relevant
@@ -41,7 +38,7 @@
 import { writeFileSync, mkdirSync, existsSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
-import puppeteer, { type Browser, type Page } from "puppeteer";
+import puppeteer from "puppeteer";
 import { db, pool, eventArchiveTable } from "@workspace/db";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -49,9 +46,6 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // ─────────────────────────────────────────────────────────────
 // CONFIGURATION — edit these values as needed
 // ─────────────────────────────────────────────────────────────
-
-// How many pages of Eventbrite results to scrape (each page has ~20 events)
-const EVENTBRITE_MAX_PAGES = 5;
 
 // Where to save output files
 const OUTPUT_DIR = join(__dirname, "../../output");
@@ -218,64 +212,6 @@ function generateNewsletterLine(event: Omit<NJEvent, "newsletterLine">): string 
   return `${article} ${type}${at}${inCity}${when}${time} — don't miss it!`;
 }
 
-// ─────────────────────────────────────────────────────────────
-// BROWSER MANAGEMENT (shared Puppeteer instance)
-// ─────────────────────────────────────────────────────────────
-
-let _browser: Browser | null = null;
-
-async function getBrowser(): Promise<Browser> {
-  if (!_browser) {
-    // Try the system Chromium first (Nix-installed, fully linked), then fall back
-    // to Puppeteer's bundled binary.
-    const systemChromium =
-      process.env.PUPPETEER_EXECUTABLE_PATH ??
-      "/nix/store/qa9cnw4v5xkxyip6mb9kxqfq1z4x2dx1-chromium-138.0.7204.100/bin/chromium";
-
-    _browser = await puppeteer.launch({
-      headless: true,
-      executablePath: systemChromium,
-      args: [
-        "--no-sandbox",
-        "--disable-setuid-sandbox",
-        "--disable-dev-shm-usage",
-        "--disable-gpu",
-        "--window-size=1280,900",
-        "--disable-blink-features=AutomationControlled",
-      ],
-    });
-  }
-  return _browser;
-}
-
-async function closeBrowser(): Promise<void> {
-  if (_browser) {
-    await _browser.close();
-    _browser = null;
-  }
-}
-
-async function newStealthPage(): Promise<Page> {
-  const browser = await getBrowser();
-  const page = await browser.newPage();
-
-  await page.setUserAgent(
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-  );
-  await page.setViewport({ width: 1280, height: 900 });
-  await page.setExtraHTTPHeaders({
-    "Accept-Language": "en-US,en;q=0.9",
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-  });
-
-  // Remove the webdriver flag that sites use to detect headless browsers
-  await page.evaluateOnNewDocument(() => {
-    Object.defineProperty(navigator, "webdriver", { get: () => undefined });
-  });
-
-  return page;
-}
-
 function delay(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -321,295 +257,6 @@ function classifyEventType(text: string): string {
   return "Other";
 }
 
-// ─────────────────────────────────────────────────────────────
-// EVENTBRITE — cookie-authenticated session scraper
-// ─────────────────────────────────────────────────────────────
-
-/**
- * Parse the raw Cookie header string (copied from browser DevTools) into the
- * array format that Puppeteer's page.setCookie() expects.
- */
-function parseRawCookieHeader(raw: string): Array<{ name: string; value: string; domain: string; path: string }> {
-  return raw
-    .split(";")
-    .map((c) => c.trim())
-    .filter(Boolean)
-    .map((c) => {
-      const eqIdx = c.indexOf("=");
-      if (eqIdx === -1) return null;
-      return {
-        name: c.slice(0, eqIdx).trim(),
-        value: c.slice(eqIdx + 1).trim(),
-        domain: ".eventbrite.com",
-        path: "/",
-      };
-    })
-    .filter((c): c is NonNullable<typeof c> => c !== null);
-}
-
-/**
- * Probe the Eventbrite mobile API (iOS/Android app endpoints).
- *
- * The Eventbrite iOS/Android app fetches event data from:
- *   https://www.eventbrite.com/api/v3/destination/search/  (with session auth)
- *   https://www.eventbriteapi.com/v3/events/search/        (requires OAuth token)
- *
- * Mobile app access requires an OAuth 2.0 token obtained during the app login
- * flow (client_id + PKCE).  Without the app's client_id the token cannot be
- * obtained headlessly.  We probe both endpoints every run:
- *   - iOS UA on /api/v3/destination/search/ → 403 (Cloudflare blocks all
- *     datacenter IPs regardless of User-Agent; same wall as the web)
- *   - No-auth call to /v3/events/search/ on eventbriteapi.com → 401
- *     (OAuth required; no public read-only tier)
- *
- * Returns events if an endpoint ever opens; otherwise returns [] with probe notes.
- */
-async function fetchEventbriteMobileApi(): Promise<NJEvent[]> {
-  // Probe 1 — iOS mobile UA against the destination search endpoint
-  const iosUA = "EB-ios-native/11.7.0 Eventbrite/11.7.0 (iPhone; iOS 15.4; Scale/3.00)";
-  try {
-    const res1 = await fetch(
-      "https://www.eventbrite.com/api/v3/destination/search/?q=new+jersey&page=1&page_size=20&location.slug=new-jersey",
-      {
-        headers: {
-          "User-Agent": iosUA,
-          Accept: "application/json",
-          "Accept-Language": "en-US",
-          "X-EB-Platform": "iOS",
-        },
-        signal: AbortSignal.timeout(10_000),
-      }
-    );
-    if (res1.ok) {
-      // Endpoint open — parse JSON-LD style event objects
-      const json = await res1.json() as Record<string, unknown>;
-      const items = ((json["events"] as unknown[] | undefined) ?? []) as Array<{
-        name?: { text?: string } | string;
-        venue?: { name?: string; address?: { city?: string } };
-        start?: { local?: string };
-        url?: string;
-      }>;
-      if (items.length > 0) {
-        console.log(`   ✅ Eventbrite mobile API (iOS): ${items.length} events`);
-        const mobileEvents: NJEvent[] = items.map((ev) => {
-          const name = typeof ev.name === "object" ? (ev.name?.text ?? "") : (ev.name ?? "");
-          const city = ev.venue?.address?.city ?? "NJ";
-          const { date, time } = parseDate(ev.start?.local ?? "");
-          const base: Omit<NJEvent, "newsletterLine"> = {
-            source: "Eventbrite",
-            name,
-            city,
-            venue: ev.venue?.name ?? "",
-            region: getNJRegion(city),
-            date,
-            time,
-            eventType: classifyEventType(name),
-            link: ev.url ?? "",
-          };
-          return { ...base, newsletterLine: generateNewsletterLine(base) };
-        }).filter((e) => e.name && e.link);
-        return mobileEvents;
-      }
-    }
-    console.log(`   ℹ️  Eventbrite mobile API (iOS) probe: HTTP ${res1.status} — blocked`);
-  } catch (err) {
-    console.log(`   ℹ️  Eventbrite mobile API (iOS) probe: ${(err as Error).message}`);
-  }
-
-  // Probe 2 — No-auth GET on the public REST API (returns 401 without OAuth token)
-  try {
-    const res2 = await fetch(
-      "https://www.eventbriteapi.com/v3/events/search/?location.address=new+jersey&location.within=50km",
-      {
-        headers: {
-          "User-Agent": iosUA,
-          Accept: "application/json",
-        },
-        signal: AbortSignal.timeout(10_000),
-      }
-    );
-    console.log(`   ℹ️  Eventbrite REST API (no auth) probe: HTTP ${res2.status} — ${res2.status === 401 ? "OAuth required" : "blocked"}`);
-  } catch (err) {
-    console.log(`   ℹ️  Eventbrite REST API probe: ${(err as Error).message}`);
-  }
-
-  return [];
-}
-
-async function fetchEventbriteEvents(): Promise<NJEvent[]> {
-  const events: NJEvent[] = [];
-  const seen = new Set<string>();
-
-  console.log("🎟️  Checking Eventbrite NJ events...");
-
-  const rawCookie = process.env.EVENTBRITE_COOKIE;
-  if (!rawCookie) {
-    console.log("   ⚠️  EVENTBRITE_COOKIE is not set — skipping Eventbrite web session.");
-    console.log("   ℹ️  To enable: copy your browser's Cookie header from Eventbrite DevTools");
-    console.log("      and save it as the EVENTBRITE_COOKIE secret in Replit.");
-    console.log("✅ Eventbrite: collected 0 NJ events (no cookie)");
-    return [];
-  }
-
-  const cookies = parseRawCookieHeader(rawCookie);
-  console.log(`   Injecting ${cookies.length} cookies into browser session...`);
-
-  const page = await newStealthPage();
-
-  // Collect Eventbrite's internal search API responses as the page loads —
-  // this gives structured JSON rather than requiring fragile DOM scraping.
-  const capturedApiEvents: unknown[] = [];
-  page.on("response", async (response) => {
-    const url = response.url();
-    if (
-      url.includes("eventbrite.com") &&
-      (url.includes("/api/v3/destination/search") ||
-       url.includes("/api/v3/destination/events") ||
-       url.includes("search_exp") ||
-       url.includes("events.json"))
-    ) {
-      try {
-        const json = await response.json() as Record<string, unknown>;
-        const items =
-          (json["events"] as unknown[] | undefined) ??
-          (json["data"] as unknown[] | undefined) ??
-          ((json as Record<string, unknown[]>)["results"]) ??
-          [];
-        if (Array.isArray(items) && items.length > 0) {
-          capturedApiEvents.push(...items);
-        }
-      } catch {
-        // not a parseable JSON endpoint — skip
-      }
-    }
-  });
-
-  try {
-    // Inject session cookies before any navigation so Cloudflare sees a
-    // pre-authenticated browser and skips the bot-challenge page.
-    await page.setCookie(...cookies);
-
-    for (let pageNum = 1; pageNum <= EVENTBRITE_MAX_PAGES; pageNum++) {
-      const url = `https://www.eventbrite.com/d/nj--new-jersey/events/?page=${pageNum}`;
-      process.stdout.write(`   Page ${pageNum}/${EVENTBRITE_MAX_PAGES}...`);
-
-      try {
-        await page.goto(url, { waitUntil: "networkidle2", timeout: 35000 });
-      } catch {
-        process.stdout.write(" (load timeout)\n");
-        break;
-      }
-
-      // Detect expired / invalid cookies — CAPTCHA page still shown
-      const bodyText = await page.evaluate(() => document.body?.innerText ?? "");
-      if (
-        bodyText.includes("Human Verification") ||
-        bodyText.includes("cf-challenge") ||
-        bodyText.includes("Just a moment") ||
-        bodyText.includes("Enable JavaScript and cookies")
-      ) {
-        console.log("\n   ⚠️  Eventbrite cookie has expired or is invalid.");
-        console.log("   ℹ️  Re-extract your cookie from browser DevTools and update EVENTBRITE_COOKIE.");
-        break;
-      }
-
-      // Give the React app time to fire its internal API calls
-      await delay(3000);
-
-      // Also try DOM scraping as a fallback
-      const domEvents = await page.evaluate(() => {
-        interface RawEv { name: string; venue: string; city: string; date: string; link: string; category: string }
-        const results: RawEv[] = [];
-        const selectors = [
-          '[data-testid="event-card"]',
-          ".eds-event-card-content__primary-content",
-          "article[data-event-id]",
-          ".search-event-card-wrapper",
-          "[class*='EventCard']",
-          "[class*='event-card']",
-        ];
-        let cards: NodeListOf<Element> | Element[] = [];
-        for (const sel of selectors) {
-          const found = document.querySelectorAll(sel);
-          if (found.length > 0) { cards = found; break; }
-        }
-        cards.forEach((card) => {
-          const name = card.querySelector("h2, h3, [class*='title'], [data-testid='event-title']")?.textContent?.trim() ?? "";
-          if (!name || name.length < 3) return;
-          const linkEl = card.querySelector("a");
-          const href = linkEl?.getAttribute("href") ?? "";
-          const link = href.startsWith("http") ? href : `https://www.eventbrite.com${href}`;
-          const dateEl = card.querySelector("time, [class*='date'], [data-testid='event-date']");
-          const date = dateEl?.getAttribute("datetime") ?? dateEl?.textContent?.trim() ?? "";
-          const venueText = card.querySelector("[class*='venue'], [class*='location'], [data-testid='venue'], p")?.textContent?.trim() ?? "";
-          const parts = venueText.split("·").map((s: string) => s.trim());
-          const venue = parts[0] ?? venueText;
-          const cityRaw = parts[1] ?? "";
-          const category = card.querySelector("[class*='category'], [class*='tag']")?.textContent?.trim() ?? "";
-          results.push({ name, venue, city: cityRaw, date, link, category });
-        });
-        return results;
-      });
-
-      // Prefer API-captured events (cleaner), fall back to DOM events
-      interface EbApiEvent {
-        name?: { text?: string } | string;
-        venue?: { name?: string; address?: { city?: string; localized_address_display?: string } };
-        start?: { local?: string; utc?: string };
-        url?: string;
-        category_id?: string;
-      }
-      const apiEventsBatch = capturedApiEvents.splice(0) as EbApiEvent[];
-      const sourceEvents =
-        apiEventsBatch.length > 0
-          ? apiEventsBatch.map((ev) => ({
-              name: typeof ev.name === "object" ? (ev.name?.text ?? "") : (ev.name ?? ""),
-              venue: ev.venue?.name ?? "",
-              city: ev.venue?.address?.city ?? ev.venue?.address?.localized_address_display ?? "",
-              date: ev.start?.local ?? ev.start?.utc ?? "",
-              link: ev.url ?? "",
-              category: ev.category_id ?? "",
-            }))
-          : domEvents;
-
-      let added = 0;
-      for (const ev of sourceEvents) {
-        const key = ev.link || ev.name;
-        if (!key || seen.has(key)) continue;
-        seen.add(key);
-        const locationText = (ev.city + " " + ev.venue).toLowerCase();
-        if (/,\s*(ny|pa|ct|de|md|va|dc)\b/i.test(locationText)) continue;
-        const { date, time } = parseDate(ev.date);
-        const city = ev.city.replace(/,?\s*(nj|new jersey)\s*/i, "").trim() || "New Jersey";
-        const base: Omit<NJEvent, "newsletterLine"> = {
-          source: "Eventbrite",
-          name: ev.name,
-          city,
-          venue: ev.venue || "",
-          region: getNJRegion(city),
-          date,
-          time,
-          eventType: classifyEventType(ev.name + " " + ev.category),
-          link: ev.link,
-        };
-        events.push({ ...base, newsletterLine: generateNewsletterLine(base) });
-        added++;
-      }
-
-      console.log(` ${added} new NJ events`);
-      if (sourceEvents.length === 0 && domEvents.length === 0) break;
-
-      await delay(1500 + Math.random() * 1000);
-    }
-  } catch (err) {
-    console.error(`\n❌ Eventbrite scraping error:`, err);
-  } finally {
-    await page.close();
-  }
-
-  console.log(`✅ Eventbrite: collected ${events.length} NJ events`);
-  return events;
-}
 
 // ─────────────────────────────────────────────────────────────
 // POSH API CLIENT (tRPC — no browser needed)
@@ -1665,37 +1312,26 @@ async function saveToArchive(events: NJEvent[]): Promise<void> {
 async function main() {
   console.log("=".repeat(60));
   console.log("  NJ Event Finder");
-  console.log("  Sources: Eventbrite · Posh · Patch · Meetup");
-  console.log("           NJ 101.5 · VisitNJ.org");
+  console.log("  Sources: Posh · Patch · Meetup · NJ 101.5 · VisitNJ.org");
   console.log("=".repeat(60) + "\n");
-
-  // Browser-based scrapers (share a single Chromium instance)
-  const eventbriteEvents = await fetchEventbriteEvents();
-
-  // Always close the shared browser when browser-based scraping is done
-  await closeBrowser();
 
   // API/HTTP scrapers (no browser needed — run in sequence to be polite)
   const poshEvents = await fetchPoshEvents();
   const patchEvents = await fetchPatchEvents();
   const meetupEvents = await fetchMeetupEvents();
 
-  // Probed sources that may return 0 events due to bot-protection
-  // (NJ.com: DataDome; Eventbrite mobile: Cloudflare + OAuth required)
+  // NJ.com probe (DataDome blocks cloud IPs — returns 0, kept for diagnostics)
   const njcomEvents = await fetchNJComEvents();
-  const ebMobileEvents = await fetchEventbriteMobileApi();
 
   // Alternative sources that reliably return events
   const nj1015Events = await fetchNJ1015Events();
   const visitnjEvents = await fetchVisitNJEvents();
 
   const allEvents = [
-    ...eventbriteEvents,
     ...poshEvents,
     ...patchEvents,
     ...meetupEvents,
     ...njcomEvents,
-    ...ebMobileEvents,
     ...nj1015Events,
     ...visitnjEvents,
   ];
@@ -1770,7 +1406,6 @@ async function main() {
 
 main().catch(async (err) => {
   console.error("Fatal error:", err);
-  await closeBrowser().catch(() => {});
   await pool.end().catch(() => {});
   process.exit(1);
 });
