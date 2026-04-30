@@ -47,3 +47,9 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+.config/
+
+# Service account JSON keys — never commit these
+*-service-account*.json
+*-iam-*.json
+apt-mark-*.json

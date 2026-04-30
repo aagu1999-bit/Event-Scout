@@ -12,6 +12,7 @@
   "dependencies": {
     "@workspace/db": "workspace:*",
     "drizzle-orm": "catalog:",
+    "googleapis": "^144.0.0",
     "puppeteer": "^24.39.1"
   },
   "devDependencies": {

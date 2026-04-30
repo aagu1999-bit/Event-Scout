@@ -40,6 +40,7 @@ import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import puppeteer from "puppeteer";
 import { db, pool, eventArchiveTable } from "@workspace/db";
+import { writeToSheets } from "./sheets-writer";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -196,6 +197,12 @@ interface NJEvent {
   eventType: string;
   link: string;
   newsletterLine: string;
+  /**
+   * For radius-based sources (Posh, Meetup): the search anchor city used to
+   * query the API, NOT the actual event city. Lets you spot when the city
+   * field fell back to the search anchor instead of being parsed from data.
+   */
+  search_origin?: string;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -225,9 +232,18 @@ function parseDate(rawStr: string): { date: string; time: string } {
   try {
     const dt = new Date(rawStr);
     if (isNaN(dt.getTime())) return { date: rawStr, time: "TBD" };
+    // Always render in Eastern (handles EST/EDT automatically). Without an
+    // explicit timeZone the formatter falls back to the host's TZ — on Replit
+    // that's UTC, which would make every time look 4-5 hours off.
     return {
-      date: dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" }),
-      time: dt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }),
+      date: dt.toLocaleDateString("en-US", {
+        weekday: "short", month: "short", day: "numeric", year: "numeric",
+        timeZone: "America/New_York",
+      }),
+      time: dt.toLocaleTimeString("en-US", {
+        hour: "numeric", minute: "2-digit", hour12: true,
+        timeZone: "America/New_York",
+      }),
     };
   } catch {
     return { date: rawStr, time: "TBD" };
@@ -395,6 +411,10 @@ async function fetchPoshEvents(): Promise<NJEvent[]> {
           time,
           eventType: classifyEventType(name + " " + (ev.shortDescription ?? "")),
           link,
+          // Track which NJ city we used as the radius search anchor — different
+          // from `city` (parsed from the actual venue address). Lets us spot
+          // when address parsing failed and we fell back to the search city.
+          search_origin: city.name.replace(/, NJ$/, ""),
         };
         allEvents.push({ ...base, newsletterLine: generateNewsletterLine(base) });
         added++;
@@ -1378,6 +1398,15 @@ async function main() {
   } catch (err) {
     console.warn("\n⚠️  Could not save to archive database:", (err as Error).message);
     console.warn("   Your CSV and text files are still saved. Check DATABASE_URL is set.");
+  }
+
+  // Push to Google Sheets `Web_Events` tab (separate from Instagram pipeline's All_Events).
+  // Non-fatal: a sheets failure won't kill the run since CSV and DB archive already saved.
+  try {
+    await writeToSheets(finalEvents);
+  } catch (err) {
+    console.warn("\n⚠️  Could not write to Google Sheets:", (err as Error).message);
+    console.warn("   CSV and database are still saved. Check GOOGLE_SERVICE_ACCOUNT_JSON secret.");
   }
 
   console.log("\n" + "=".repeat(60));
